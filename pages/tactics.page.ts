@@ -1,7 +1,114 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Download, type Locator, type Page } from '@playwright/test';
+import ExcelJS from 'exceljs';
 import { BasePage } from './base.page';
 
 const WAIT_TIMEOUT = 60_000;
+
+// A filter/dropdown with more options than this gets only a capped sample (first, middle, last)
+// selected and verified end-to-end, rather than every single option - some columns (e.g. Program)
+// have 300+ distinct values, and clicking through all of them would turn a smoke test into a
+// multi-hour run. The full option list is still read and asserted non-empty regardless.
+export const LARGE_OPTION_SAMPLE_THRESHOLD = 20;
+
+/** Builds a safe XPath string literal for a value that may itself contain quotes. */
+function xpathLiteral(value: string): string {
+  if (!value.includes("'")) return `'${value}'`;
+  if (!value.includes('"')) return `"${value}"`;
+  return `concat(${value
+    .split("'")
+    .map((part) => `'${part}'`)
+    .join(`,"'",`)})`;
+}
+
+// Some dropdowns (e.g. Channel) are "creatable" - selecting this kind of option swaps the
+// `<select>` out for a free-text "type a new value" input with its own confirm/cancel controls,
+// instead of picking a normal value. That's a data-creation pathway, not a real option to
+// exercise in a smoke test that must never create data, so it's excluded up front.
+const CREATABLE_OPTION_PATTERN = /^\+?\s*(add|create)(\s+new)?\b|^other\b|^custom\b/i;
+
+/** Picks a representative sample (first, middle, last) from a large option list, rather than
+ * every option - used for filters/dropdowns above {@link LARGE_OPTION_SAMPLE_THRESHOLD}. */
+export function sampleOptions(options: string[]): string[] {
+  if (options.length <= LARGE_OPTION_SAMPLE_THRESHOLD) return options;
+  const first = options[0];
+  const middle = options[Math.floor(options.length / 2)];
+  const last = options[options.length - 1];
+  return [...new Set([first, middle, last])];
+}
+
+/** Generates a valid, unique value for a modal field based on its input `type`. */
+function generateValueForField(type: string, label: string): string {
+  const unique = Date.now();
+  switch (type) {
+    case 'email':
+      return `qa.automation.${unique}@example.com`;
+    case 'tel':
+      return '2025551234';
+    case 'url':
+      return `https://example.com/qa-${unique}`;
+    case 'date': {
+      const date = new Date();
+      date.setDate(date.getDate() + 14);
+      return date.toISOString().slice(0, 10);
+    }
+    case 'number':
+      return '100';
+    default:
+      return `QA Automation ${label} ${unique}`;
+  }
+}
+
+/** A field paired with the text of its own nearest preceding `<label>` - so fields don't need to
+ * be hardcoded by position (which would silently break if the form's field order changes). */
+export interface ModalFieldInfo {
+  label: string;
+  mandatory: boolean;
+  tag: 'select' | 'input' | 'textarea';
+  type: string;
+  locator: Locator;
+}
+
+/** One dropdown's verified options, and any dependent fields a specific option revealed. */
+export interface ModalDropdownResult {
+  label: string;
+  options: string[];
+  sampled: boolean;
+  dependentFieldsByOption: Record<string, string[]>;
+}
+
+/** Reads an exported Tactics workbook (.xlsx) into the same {headers, rows} shape {@link TacticsPage.readTable} returns, for a direct comparison. */
+export async function readExportedWorkbook(filePath: string): Promise<{ headers: string[]; rows: string[][] }> {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = filePath.toLowerCase().endsWith('.csv')
+    ? await workbook.csv.readFile(filePath)
+    : await workbook.xlsx.readFile(filePath).then(() => workbook.worksheets[0]);
+
+  const headerRow = worksheet.getRow(1);
+  const headers: string[] = [];
+  headerRow.eachCell({ includeEmpty: false }, (cell) => headers.push(String(cell.value ?? '').trim()));
+
+  const rows: string[][] = [];
+  worksheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return;
+    const values: string[] = [];
+    for (let i = 1; i <= headers.length; i++) {
+      const cell = row.getCell(i);
+      const raw = cell.value;
+      const text =
+        raw == null
+          ? ''
+          : typeof raw === 'object' && 'text' in (raw as Record<string, unknown>)
+            ? String((raw as { text: unknown }).text)
+            : raw instanceof Date
+              ? raw.toISOString().slice(0, 10)
+              : String(raw);
+      values.push(text.trim());
+    }
+    rows.push(values);
+  });
+
+  return { headers, rows };
+}
 
 const SEARCH_BOX_XPATH = "//input[contains(@placeholder,'Search all columns')]";
 const FILTER_POPOVER_RAW = "//div[contains(@class,'shadow-lg') and contains(@class,'animate-fade-in')]";
@@ -76,6 +183,7 @@ export class TacticsPage extends BasePage {
   private readonly cancelButton: Locator;
   private readonly editProgramHeading: Locator;
   private readonly addProgramHeading: Locator;
+  private readonly exportButton: Locator;
 
   constructor(page: Page) {
     super(page);
@@ -89,6 +197,7 @@ export class TacticsPage extends BasePage {
     this.cancelButton = page.locator("xpath=//button[normalize-space()='Cancel']");
     this.editProgramHeading = page.locator("xpath=//h2[normalize-space()='Edit Program']");
     this.addProgramHeading = page.locator("xpath=//h2[normalize-space()='Add New Program']");
+    this.exportButton = page.getByRole('button', { name: 'Export', exact: true });
   }
 
   // ----- Navigation -----
@@ -210,7 +319,11 @@ export class TacticsPage extends BasePage {
 
   async getListFilterOptionNames(): Promise<string[]> {
     const optionButtons = this.getFilterPopover().locator("xpath=.//button[normalize-space()!='Any']");
-    return (await optionButtons.allInnerTexts()).map((n) => n.trim());
+    // Collapses internal whitespace too (not just leading/trailing), matching what XPath's own
+    // normalize-space() would produce - {@link selectListFilterOption} clicks by an exact
+    // normalize-space() match, which silently never matches (and hangs) if a name here still has
+    // an embedded newline/double space that the live button's normalized text no longer has.
+    return (await optionButtons.allInnerTexts()).map((n) => n.trim().replace(/\s+/g, ' '));
   }
 
   /** Selects whichever real (non-"Any") option is first available and returns its name. */
@@ -328,5 +441,219 @@ export class TacticsPage extends BasePage {
   /** Closes a dropdown opened via {@link openSelectDropdown} with Escape, which leaves its value untouched. */
   async closeSelectDropdown(select: Locator): Promise<void> {
     await select.press('Escape');
+  }
+
+  // ----- Dynamic filter discovery -----
+
+  /** Every column's filter label, in on-screen order - read live from the filter trigger buttons'
+   * own aria-labels rather than a hardcoded list, so a newly added/removed filterable column is
+   * picked up automatically instead of silently going untested. */
+  async getAllFilterLabels(): Promise<string[]> {
+    const buttons = this.page.locator("xpath=//button[starts-with(@aria-label,'Filter ')]");
+    const ariaLabels = await buttons.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label') ?? ''));
+    return ariaLabels.map((label) => label.replace(/^Filter\s+/, '').trim()).filter(Boolean);
+  }
+
+  /** Selects a specific (non-"Any") option by its visible name in the currently open list filter -
+   * unlike {@link selectFirstListFilterOption}, lets a caller iterate every option by name. */
+  async selectListFilterOption(name: string): Promise<void> {
+    // A short explicit timeout - with 17 filters to get through, a single option that fails to
+    // match (e.g. a name-normalization edge case) should fail fast with a clear error instead of
+    // silently consuming the whole test's time budget waiting for a button that will never appear.
+    const target = this.getFilterPopover().locator(`xpath=.//button[normalize-space()=${xpathLiteral(name)}]`);
+    try {
+      await target.click({ timeout: 10_000 });
+    } catch (e) {
+      const html = await this.getFilterPopover().innerHTML().catch(() => '(popover not found)');
+      // eslint-disable-next-line no-console
+      console.log(`DEBUG selectListFilterOption('${name}') popover HTML:\n${html.slice(0, 3000)}`);
+      throw e;
+    }
+  }
+
+  // ----- Add/Edit modal: generic field discovery -----
+
+  /**
+   * Re-resolves a field by its label text rather than trusting a previously-captured positional
+   * locator - selecting one dropdown option can re-render the form and shift where every other
+   * field sits in the DOM, so a stale `nth(i)`-based locator can silently end up pointing at a
+   * completely different element after a selection. Re-runs the same element-to-label pairing
+   * {@link getOrderedModalFields} already uses (nearest *preceding* label), rather than a new
+   * label-to-element direction - in a multi-column form grid, "the nearest label before this
+   * field" and "the nearest field after this label" aren't guaranteed to be the same pairing.
+   */
+  private async resolveFieldLocatorByLabel(label: string): Promise<Locator> {
+    const fields = await this.getOrderedModalFields();
+    const match = fields.find((f) => f.label === label);
+    if (!match) throw new Error(`Field '${label}' could not be re-resolved - it may have disappeared after the form re-rendered.`);
+    return match.locator;
+  }
+
+  /** Every labeled input/textarea/select currently rendered in the open Add/Edit modal, in
+   * on-screen order, paired with its own nearest preceding `<label>` - an element with no
+   * preceding label (e.g. the background table's own search box, still technically present in the
+   * DOM behind the modal) is skipped, since it isn't part of the modal's form. */
+  async getOrderedModalFields(): Promise<ModalFieldInfo[]> {
+    // A single in-browser pass (one round trip) rather than a per-element Playwright command for
+    // tag/type/label - with ~19 fields that was up to ~60 separate round trips per call, each with
+    // its own actionability wait, which is both slow and (if one element is ever mid-re-render)
+    // prone to hanging on a single element instead of just reading a DOM snapshot.
+    const raw = await this.page.evaluate(() => {
+      const labels = Array.from(document.querySelectorAll('label'));
+      const fields = Array.from(document.querySelectorAll('input, textarea, select'));
+
+      function nearestPrecedingLabelText(el: Element): string | null {
+        let best: Element | null = null;
+        for (const label of labels) {
+          const elFollowsLabel = !!(label.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (!elFollowsLabel) continue;
+          if (!best || !!(best.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+            best = label;
+          }
+        }
+        return best ? (best.textContent || '').trim() : null;
+      }
+
+      return fields.map((el, index) => ({
+        index,
+        tagName: el.tagName.toLowerCase(),
+        type: el.tagName.toLowerCase() === 'input' ? (el as HTMLInputElement).type || 'text' : el.tagName.toLowerCase(),
+        rawLabel: nearestPrecedingLabelText(el),
+      }));
+    });
+
+    const elements = this.page.locator('input, textarea, select');
+    const fields: ModalFieldInfo[] = [];
+
+    for (const item of raw) {
+      if (item.tagName !== 'select' && item.tagName !== 'textarea' && item.tagName !== 'input') continue;
+      if (item.type === 'hidden' || !item.rawLabel) continue;
+
+      fields.push({
+        label: item.rawLabel.replace(/\*+$/, '').trim(),
+        mandatory: item.rawLabel.endsWith('*'),
+        tag: item.tagName as 'select' | 'input' | 'textarea',
+        type: item.type,
+        locator: elements.nth(item.index),
+      });
+    }
+
+    return fields;
+  }
+
+  /** Fills a plain (non-select) modal field with a generated value appropriate to its input type, and verifies it was accepted. */
+  async fillAndVerifyModalField(field: ModalFieldInfo): Promise<void> {
+    const value = generateValueForField(field.type, field.label);
+    const currentField = await this.resolveFieldLocatorByLabel(field.label);
+    await currentField.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await this.fill(currentField, value);
+    const actualValue = await currentField.inputValue();
+    expect(actualValue.length > 0, `Field '${field.label}' did not accept the entered value (entered '${value}', read back '${actualValue}').`).toBe(true);
+  }
+
+  /**
+   * Fully validates one modal dropdown: reads its real options, and selects either every one of
+   * them (small/medium lists) or a representative first/middle/last sample (lists larger than
+   * {@link LARGE_OPTION_SAMPLE_THRESHOLD}) - some Tactics dropdowns (e.g. Program) have 300+
+   * options, and clicking through all of them would turn this smoke test into a multi-hour run.
+   * After each selection, diffs the modal's labeled fields against a snapshot taken just before,
+   * so any dependent field a specific option reveals is caught and filled/verified.
+   */
+  async validateModalDropdown(field: ModalFieldInfo): Promise<ModalDropdownResult> {
+    const allOptions = (await this.getSelectOptionTexts(field.locator)).filter(
+      (text) => text.length > 0 && !/^(select|choose|--)/i.test(text),
+    );
+    expect(allOptions.length, `Dropdown '${field.label}' has no selectable options.`).toBeGreaterThan(0);
+
+    const selectableOptions = allOptions.filter((text) => !CREATABLE_OPTION_PATTERN.test(text));
+    const optionsToTest = sampleOptions(selectableOptions);
+    const dependentFieldsByOption: Record<string, string[]> = {};
+
+    for (const option of optionsToTest) {
+      // Re-resolved by label on every iteration, not reused from `field.locator` - selecting an
+      // earlier option on this same dropdown can re-render the form, and a stale positional
+      // locator can end up pointing at a different element by the next iteration. Exactly two
+      // full-form rescans per option (before/after), not four - each is now a single cheap
+      // in-browser round trip (see {@link getOrderedModalFields}), so this stays fast even across
+      // every option of every dropdown in a 19-field form.
+      const fieldsBefore = await this.getOrderedModalFields();
+      const labelsBefore = new Set(fieldsBefore.map((f) => f.label));
+      const selectBefore = fieldsBefore.find((f) => f.label === field.label);
+      if (!selectBefore || selectBefore.tag !== 'select') continue; // already transformed by a prior option; nothing left to select
+
+      await selectBefore.locator.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await selectBefore.locator.selectOption({ label: option });
+      await this.page.waitForTimeout(300);
+
+      const fieldsAfter = await this.getOrderedModalFields();
+      const selectAfter = fieldsAfter.find((f) => f.label === field.label);
+
+      // Defends against any other "creatable" dropdown not caught by CREATABLE_OPTION_PATTERN: if
+      // the field is no longer a <select> after this selection, it swapped into a free-text "type
+      // a new value" input instead of picking a real option - press Escape to back out rather
+      // than treat it as a normal selection (and never touch its confirm/save control).
+      if (!selectAfter || selectAfter.tag !== 'select') {
+        if (selectAfter) await selectAfter.locator.press('Escape').catch(() => {});
+        continue;
+      }
+
+      const selectedText = await selectAfter.locator.evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? '');
+      expect(selectedText, `Dropdown '${field.label}' did not select option '${option}' (selected '${selectedText}' instead).`).toBe(option);
+
+      const newFields = fieldsAfter.filter((f) => !labelsBefore.has(f.label));
+      for (const dependent of newFields) {
+        if (dependent.tag === 'input' || dependent.tag === 'textarea') {
+          await this.fillAndVerifyModalField(dependent);
+        }
+      }
+      dependentFieldsByOption[option] = newFields.map((f) => f.label);
+    }
+
+    return { label: field.label, options: allOptions, sampled: allOptions.length > LARGE_OPTION_SAMPLE_THRESHOLD, dependentFieldsByOption };
+  }
+
+  /**
+   * Walks the currently open Add/Edit modal field-by-field in on-screen order - not "fill
+   * everything, then check every dropdown afterward". A plain field is filled and verified the
+   * moment it's reached; a dropdown has its options selected/sampled and verified (via {@link
+   * validateModalDropdown}) the moment it's reached, including any dependent field a specific
+   * option reveals. Because the field list is re-read fresh before each step, a field that only
+   * appears after an earlier dropdown's selection is picked up in its real position, not missed.
+   */
+  async validateModalFieldsInOrder(skipLabels: Set<string> = new Set()): Promise<{
+    processedLabels: Set<string>;
+    filledFieldLabels: string[];
+    dropdownResults: Record<string, ModalDropdownResult>;
+  }> {
+    const processedLabels = new Set(skipLabels);
+    const filledFieldLabels: string[] = [];
+    const dropdownResults: Record<string, ModalDropdownResult> = {};
+
+    // Safety cap against an infinite loop if something keeps producing fields that never settle -
+    // far more than any real modal here would ever have.
+    for (let step = 0; step < 200; step++) {
+      const ordered = await this.getOrderedModalFields();
+      const next = ordered.find((field) => !processedLabels.has(field.label));
+      if (!next) break;
+
+      if (next.tag === 'select') {
+        dropdownResults[next.label] = await this.validateModalDropdown(next);
+        processedLabels.add(next.label);
+      } else {
+        await this.fillAndVerifyModalField(next);
+        filledFieldLabels.push(next.label);
+        processedLabels.add(next.label);
+      }
+    }
+
+    return { processedLabels, filledFieldLabels, dropdownResults };
+  }
+
+  // ----- Export -----
+
+  /** Clicks Export and waits for the resulting file download. */
+  async exportAndDownload(): Promise<Download> {
+    const [download] = await Promise.all([this.page.waitForEvent('download'), this.click(this.exportButton)]);
+    return download;
   }
 }
