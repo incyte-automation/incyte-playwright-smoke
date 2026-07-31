@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Environments
+.env
+
+# Ignore local settings and other sensitive files
+local.settings.json
+
+# Playwright
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Logs
+*.log
+
+reports/

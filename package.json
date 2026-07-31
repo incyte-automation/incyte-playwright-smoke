@@ -1,0 +1,26 @@
+{
+  "name": "incyte-smoke-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright + TypeScript UI automation framework for the Reporting Dashboard Smoke suite (Page Object Model)",
+  "main": "index.js",
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report reports/playwright-report",
+    "install:browsers": "playwright install --with-deps chromium",
+    "publish:monday": "node publish-to-monday.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^24.12.0",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0"
+  }
+}

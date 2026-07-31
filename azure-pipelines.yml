@@ -1,0 +1,204 @@
+trigger:
+- none
+
+schedules:
+
+- cron: "30 6 * * *"
+  displayName: "Job 1 Schedule (12:00 PM IST)"
+  branches:
+    include:
+    - reporting-dashboard-testing-automation
+  always: true
+
+name: Reporting-Dashboard-Smoke-Automation-$(Date:yyyyMMdd)$(Rev:.r)
+
+pool:
+  name: HLD-Agent-Pool
+
+variables:
+- group: ReportingDashboardTestingAutomation
+
+jobs:
+- job: Reporting_Dashboard_Smoke_Automation
+  displayName: Reporting Dashboard Smoke Automation
+
+  pool:
+    name: HLD-Agent-Pool
+
+  steps:
+
+  # =====================================
+  # Checkout
+  # =====================================
+  - checkout: self
+    clean: true
+
+  # =====================================
+  # Cleanup Environment
+  # =====================================
+  - script: |
+
+      echo "Cleanup started"
+
+      docker compose down --remove-orphans || true
+
+      docker rm -f playwright-container || true
+
+      chown -R 1000:1000 $(Build.SourcesDirectory)
+
+      rm -rf $(Build.SourcesDirectory)/playwright-report
+      rm -rf $(Build.SourcesDirectory)/test-results
+      rm -rf $(Build.SourcesDirectory)/reports/rich-report
+
+      mkdir -p $(Build.SourcesDirectory)/playwright-report
+      mkdir -p $(Build.SourcesDirectory)/test-results
+      mkdir -p $(Build.SourcesDirectory)/reports/rich-report
+
+      chown -R 1000:1000 \
+        $(Build.SourcesDirectory)/playwright-report \
+        $(Build.SourcesDirectory)/test-results
+
+      echo "Cleanup completed"
+
+    displayName: "Cleanup Environment"
+
+  # =====================================
+  # Build Image
+  # =====================================
+  - script: |
+
+      echo "Building Playwright image"
+
+      docker compose build --no-cache
+
+    displayName: "Build Docker Image"
+
+  # =====================================
+  # Run Tests
+  # =====================================
+  - script: |
+
+      echo "Starting Playwright container"
+
+      docker compose up -d
+
+    displayName: "Run Playwright Container"
+
+  # =====================================
+  # Wait
+  # =====================================
+  - script: |
+
+      echo "Waiting for tests"
+
+      timeout 30m docker wait playwright-container || true
+
+    displayName: "Wait For Tests"
+
+    condition: always()
+
+  # =====================================
+  # Logs
+  # =====================================
+  - script: |
+
+      echo "Container logs"
+
+      docker logs playwright-container || true
+
+    displayName: "Container Logs"
+
+    condition: always()
+
+  # =====================================
+  # Check Reports
+  # =====================================
+  - script: |
+
+      echo "Checking reports"
+
+      ls -la $(Build.SourcesDirectory)/reports/rich-report
+
+    displayName: "Check Reports"
+
+    condition: always()
+
+  # =====================================
+  # Publish HTML Report
+  # =====================================
+  - task: PublishPipelineArtifact@1
+
+    displayName: "Publish Playwright Report"
+
+    condition: always()
+
+    inputs:
+
+      targetPath: "$(Build.SourcesDirectory)/reports/rich-report"
+
+      artifact: "PlaywrightReport"
+
+  # =====================================
+  # Create ZIP
+  # =====================================
+  - script: |
+
+      echo "Creating ZIP"
+
+      cd $(Build.SourcesDirectory)
+
+      zip -r PlaywrightReport.zip \
+        reports/rich-report
+
+    displayName: "Create ZIP"
+
+    condition: always()
+
+  # =====================================
+  # Publish ZIP
+  # =====================================
+  - task: PublishPipelineArtifact@1
+
+    displayName: "Publish ZIP Report"
+
+    condition: always()
+
+    inputs:
+
+      targetPath: "$(Build.SourcesDirectory)/PlaywrightReport.zip"
+
+      artifact: "PlaywrightTestReport-ZIP"
+
+  # =====================================
+  # Publish to Monday.com
+  # =====================================
+  # Runs on the host (not in the container) so it can read the reports/rich-report volume
+  # after the container exits. Requires MONDAY_API_KEY / MONDAY_PARENT_ITEM_ID in this
+  # pipeline's variable group (or a .env checked in for this agent) - see publish-to-monday.js.
+  - script: |
+
+      echo "Publishing report to Monday.com"
+
+      npm ci
+
+      node publish-to-monday.js
+
+    displayName: "Publish to Monday.com"
+
+    condition: always()
+
+  # =====================================
+  # Final Cleanup
+  # =====================================
+  - script: |
+
+      echo "Final cleanup"
+
+      docker compose down \
+        --remove-orphans || true
+
+      docker rmi -f playwright-tests || true
+
+    displayName: "Final Cleanup"
+
+    condition: always()
