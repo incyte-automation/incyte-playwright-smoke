@@ -201,6 +201,11 @@ test('TC14 - Verify the New RFP form mandatory fields, every dropdown option, de
   vendorOnboardingFormPage,
   richReport,
 }) => {
+  // Every dropdown option is opened, paused on, selected, and paused on again so it's easy to
+  // watch on a headed run - across ~2 sub-tactic sections' worth of dropdowns, that adds up to
+  // well over the suite's default 180s per-test timeout.
+  test.setTimeout(600_000);
+
   richReport.scenario(
     'Verify that the New RFP form opens with its first section ("Sub-Tactic 1") already present, and that the ' +
       'form is validated field-by-field in the exact order it appears on screen - a field is filled the moment ' +

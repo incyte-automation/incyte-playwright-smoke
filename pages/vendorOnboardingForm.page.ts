@@ -5,6 +5,10 @@ import { BasePage } from './base.page';
 // requests - observed up to ~100s after navigating here - so this needs a generous ceiling.
 const WAIT_TIMEOUT = 120_000;
 
+// How long to pause after opening a dropdown - so its options are clearly visible for a moment -
+// before selecting one, purely so a headed run is easy to watch. Not a wait for any app state.
+const DROPDOWN_OPEN_PAUSE_MS = 600;
+
 // How long to pause after selecting each dropdown option, purely so a headed run is easy to
 // watch one option change at a time - not a wait for any app state.
 const DROPDOWN_OPTION_PAUSE_MS = 800;
@@ -307,6 +311,11 @@ export class VendorOnboardingFormPage extends BasePage {
     for (const option of realOptions) {
       const fieldNamesBefore = new Set((await this.getFillableFieldMetadata()).map((field) => field.name));
       const selectNamesBefore = new Set(await this.getSelectFieldNames());
+
+      // Opens the dropdown and pauses before picking a value, so its options are clearly visible
+      // for a moment first - rather than jumping straight to the new value with nothing to watch.
+      await this.click(select);
+      await this.page.waitForTimeout(DROPDOWN_OPEN_PAUSE_MS);
 
       await select.selectOption({ label: option });
       const selectedText = await select.evaluate((element) => (element as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? '');
