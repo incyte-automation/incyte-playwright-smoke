@@ -19,3 +19,6 @@ reports/
 
 #.env files
 .env
+
+#env file
+.env
