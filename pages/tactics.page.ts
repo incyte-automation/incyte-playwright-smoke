@@ -4,11 +4,12 @@ import { BasePage } from './base.page';
 
 const WAIT_TIMEOUT = 60_000;
 
-// A filter/dropdown with more options than this gets only a capped sample (first, middle, last)
-// selected and verified end-to-end, rather than every single option - some columns (e.g. Program)
-// have 300+ distinct values, and clicking through all of them would turn a smoke test into a
-// multi-hour run. The full option list is still read and asserted non-empty regardless.
-export const LARGE_OPTION_SAMPLE_THRESHOLD = 20;
+// A dedicated, shorter timeout just for column-results-settled polling (not the general
+// WAIT_TIMEOUT used for page loads etc.) - a real filter mismatch never resolves and always burns
+// the full timeout waiting, so with dozens/hundreds of values exercised across every filter in
+// TC03, a 60s-per-failure cost adds up fast. A correct filter settles in a couple of seconds at
+// most, so 15s is still generous headroom for a slow real response.
+const COLUMN_SETTLE_TIMEOUT = 15_000;
 
 /** Builds a safe XPath string literal for a value that may itself contain quotes. */
 function xpathLiteral(value: string): string {
@@ -18,22 +19,6 @@ function xpathLiteral(value: string): string {
     .split("'")
     .map((part) => `'${part}'`)
     .join(`,"'",`)})`;
-}
-
-// Some dropdowns (e.g. Channel) are "creatable" - selecting this kind of option swaps the
-// `<select>` out for a free-text "type a new value" input with its own confirm/cancel controls,
-// instead of picking a normal value. That's a data-creation pathway, not a real option to
-// exercise in a smoke test that must never create data, so it's excluded up front.
-const CREATABLE_OPTION_PATTERN = /^\+?\s*(add|create)(\s+new)?\b|^other\b|^custom\b/i;
-
-/** Picks a representative sample (first, middle, last) from a large option list, rather than
- * every option - used for filters/dropdowns above {@link LARGE_OPTION_SAMPLE_THRESHOLD}. */
-export function sampleOptions(options: string[]): string[] {
-  if (options.length <= LARGE_OPTION_SAMPLE_THRESHOLD) return options;
-  const first = options[0];
-  const middle = options[Math.floor(options.length / 2)];
-  const last = options[options.length - 1];
-  return [...new Set([first, middle, last])];
 }
 
 /** Generates a valid, unique value for a modal field based on its input `type`. */
@@ -72,7 +57,6 @@ export interface ModalFieldInfo {
 export interface ModalDropdownResult {
   label: string;
   options: string[];
-  sampled: boolean;
   dependentFieldsByOption: Record<string, string[]>;
 }
 
@@ -118,8 +102,10 @@ const SUMMARY_PATTERN = /\d+ of \d+ programs/;
 // (real <tr> elements with empty cells, tagged with an "animate-shimmer" class)
 // for a second or two before the real 400+ rows load - reading the table while
 // only skeleton rows are present would silently return a handful of empty rows
-// instead of failing, so every row-count check excludes them.
-const ROWS_XPATH = "xpath=//table/tbody/tr[not(.//*[contains(@class,'animate-shimmer')])]";
+// instead of failing, so every row-count check excludes them. Also excludes the app's own "No
+// programs match your filters" empty-state row, which renders as a single <td colspan="..."> -
+// without this, a filter matching zero real rows is miscounted as exactly 1 row.
+const ROWS_XPATH = "xpath=//table/tbody/tr[not(.//*[contains(@class,'animate-shimmer')]) and not(.//td[@colspan])]";
 
 // Dropdowns with more options than this (e.g. Program, with 300+) print just a
 // count in the report instead of the full option list.
@@ -243,17 +229,31 @@ export class TacticsPage extends BasePage {
       if (text) headers.push(text);
     }
 
-    const rows = await this.page.evaluate((headerCount) => {
+    const rows = await this.readTableRowsOnly(headers.length);
+    return { headers, rows };
+  }
+
+  /** Just the row data, given an already-known column count - skips re-reading all header cells'
+   * text (a sequential .innerText() call per column) every time. Headers don't change while a
+   * filter/search is being exercised, so a polling loop that re-reads the table on every tick
+   * (see {@link waitForSearchResultsSettled}, {@link waitForColumnResultsSettled}) should only
+   * pay for the row scan, not repeat ~17 header round trips on every single poll iteration - that
+   * repeated header re-read was the dominant cost of testing every value of every filter. */
+  private async readTableRowsOnly(columnCount: number): Promise<string[][]> {
+    return this.page.evaluate((count) => {
       return Array.from(document.querySelectorAll('table tbody tr'))
-        .filter((tr) => !tr.querySelector('.animate-shimmer'))
+        // Excludes both the shimmering skeleton placeholder AND the app's own "No programs match
+        // your filters" empty-state row - that row renders as a single <td colspan="..."> spanning
+        // the whole table, not one cell per column. Without this, a filter that legitimately
+        // matches zero rows gets misread as "1 row" whose cells beyond the first are `undefined`,
+        // which looks exactly like (and was previously misreported as) a real data mismatch.
+        .filter((tr) => !tr.querySelector('.animate-shimmer') && !tr.querySelector('td[colspan]'))
         .map((tr) =>
           Array.from(tr.querySelectorAll('td'))
-            .slice(0, headerCount)
+            .slice(0, count)
             .map((td) => (td as HTMLElement).innerText.trim()),
         );
-    }, headers.length);
-
-    return { headers, rows };
+    }, columnCount);
   }
 
   // ----- Search -----
@@ -265,14 +265,41 @@ export class TacticsPage extends BasePage {
 
   /** Retries until every rendered row reflects the search term. */
   async waitForSearchResultsSettled(term: string): Promise<string[][]> {
+    const columnCount = await this.tableHeaderCells.count();
     let rows: string[][] = [];
     await expect
       .poll(
         async () => {
-          ({ rows } = await this.readTable());
+          rows = await this.readTableRowsOnly(columnCount);
           return rows.length > 0 && rows.every((row) => row.join(' | ').toLowerCase().includes(term.toLowerCase()));
         },
         { timeout: WAIT_TIMEOUT },
+      )
+      .toBe(true);
+    return rows;
+  }
+
+  /** Waits for a column-level filter/search to render only rows matching `term`. */
+  async waitForColumnResultsSettled(columnIndex: number, term: string, exact: boolean): Promise<string[][]> {
+    const columnCount = await this.tableHeaderCells.count();
+    let rows: string[][] = [];
+    await expect
+      .poll(
+        async () => {
+          rows = await this.readTableRowsOnly(columnCount);
+          return rows.length > 0 && rows.every((row) => {
+            //Both are equal means using this below line
+            //const value = (row[columnIndex] ?? '').trim().toLowerCase();
+            //no dropdown value and records space like this means please use beloe line
+            const value = (row[columnIndex] ?? '').trim().toLowerCase().replace(/\s+/g, '');
+            //Both values then match even when one has spaces and the other does not.
+            const expected = term.trim().toLowerCase().replace(/\s+/g, '');
+            //both are  equal means please use below line
+            //const expected = term.trim().toLowerCase();
+            return exact ? value === expected : value.includes(expected);
+          });
+        },
+        { timeout: COLUMN_SETTLE_TIMEOUT },
       )
       .toBe(true);
     return rows;
@@ -303,6 +330,17 @@ export class TacticsPage extends BasePage {
     await expect(this.getFilterPopover()).toBeVisible({ timeout: WAIT_TIMEOUT });
   }
 
+  /** Re-opens the filter popover if it's unexpectedly gone - this app's filter popover can, on
+   * occasion, close itself shortly after opening (root cause not pinned down; empirically
+   * intermittent and not tied to any one specific read/action), so every action that depends on it
+   * being open re-confirms that immediately beforehand rather than trusting it stayed open. */
+  private async ensurePopoverOpen(label: string): Promise<void> {
+    const isOpen = await this.getFilterPopover().isVisible().catch(() => false);
+    if (!isOpen) {
+      await this.openColumnFilter(label);
+    }
+  }
+
   async getFilterPopoverType(): Promise<'list' | 'contains' | 'date'> {
     const popover = this.getFilterPopover();
     if (await popover.locator("xpath=.//button[normalize-space()='Any']").count()) return 'list';
@@ -311,19 +349,29 @@ export class TacticsPage extends BasePage {
   }
 
   async closeFilterPopover(label: string): Promise<void> {
-    await this.filterTriggerButton(label).click();
-    await expect(this.getFilterPopover()).toBeHidden();
+    // If the popover already closed itself (see {@link ensurePopoverOpen}), clicking the trigger
+    // now would toggle it back OPEN instead of closing it - only click when it's still visible.
+    const isOpen = await this.getFilterPopover().isVisible().catch(() => false);
+    if (isOpen) {
+      await this.filterTriggerButton(label).click();
+      await expect(this.getFilterPopover()).toBeHidden();
+    }
   }
 
   // List-type filter
 
   async getListFilterOptionNames(): Promise<string[]> {
-    const optionButtons = this.getFilterPopover().locator("xpath=.//button[normalize-space()!='Any']");
+    const optionButtons = this.getFilterPopover().locator('xpath=.//button');
     // Collapses internal whitespace too (not just leading/trailing), matching what XPath's own
     // normalize-space() would produce - {@link selectListFilterOption} clicks by an exact
     // normalize-space() match, which silently never matches (and hangs) if a name here still has
     // an embedded newline/double space that the live button's normalized text no longer has.
-    return (await optionButtons.allInnerTexts()).map((n) => n.trim().replace(/\s+/g, ' '));
+    return (await optionButtons.allInnerTexts()).slice(1).map((n) => n.trim().replace(/\s+/g, ' '));
+  }
+
+  /** Reads the list filter's leading reset option (for example, “All” or “Any”) live from the UI. */
+  async getListFilterResetOptionName(): Promise<string> {
+    return (await this.getFilterPopover().locator('xpath=.//button').first().innerText()).trim().replace(/\s+/g, ' ');
   }
 
   /** Selects whichever real (non-"Any") option is first available and returns its name. */
@@ -336,17 +384,18 @@ export class TacticsPage extends BasePage {
   }
 
   /** Selecting a real list value auto-closes the popover, so resetting to "Any" reopens it first. */
-  async resetListFilterToAny(label: string): Promise<void> {
+  async resetListFilter(label: string, resetOption: string): Promise<void> {
     const trigger = this.filterTriggerButton(label);
     await trigger.click();
     const reopenedPopover = this.getFilterPopover();
     await expect(reopenedPopover).toBeVisible({ timeout: WAIT_TIMEOUT });
-    await reopenedPopover.locator("xpath=.//button[normalize-space()='Any']").click();
+    await reopenedPopover.locator(`xpath=.//button[normalize-space()=${xpathLiteral(resetOption)}]`).click();
   }
 
   // Contains-type filter
 
-  async fillContainsFilter(term: string): Promise<void> {
+  async fillContainsFilter(term: string, label: string): Promise<void> {
+    await this.ensurePopoverOpen(label);
     await this.getFilterPopover().locator("xpath=.//input[@placeholder='Contains…']").fill(term);
   }
 
@@ -368,6 +417,13 @@ export class TacticsPage extends BasePage {
     ).trim();
   }
 
+  /** Day values currently offered by the open date picker, read from its enabled calendar buttons. */
+  async getFilterCalendarDayNames(): Promise<string[]> {
+    const buttons = this.getFilterPopover().locator("xpath=.//button[not(@disabled)]");
+    const texts = await buttons.allInnerTexts();
+    return [...new Set(texts.map((text) => text.trim()).filter((text) => /^\d{1,2}$/.test(text)))];
+  }
+
   /** The on/after threshold date (YYYY-MM-DD) for clicking `day` in the currently open calendar. */
   async getDateFilterThreshold(day: string): Promise<string> {
     const monthYearText = await this.getFilterCalendarMonthYear();
@@ -375,7 +431,8 @@ export class TacticsPage extends BasePage {
     return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${day}`;
   }
 
-  async clickCalendarDay(day: string): Promise<void> {
+  async clickCalendarDay(day: string, label: string): Promise<void> {
+    await this.ensurePopoverOpen(label);
     await this.getFilterPopover()
       .locator(`xpath=.//button[normalize-space()='${day}']`)
       .click();
@@ -455,20 +512,17 @@ export class TacticsPage extends BasePage {
   }
 
   /** Selects a specific (non-"Any") option by its visible name in the currently open list filter -
-   * unlike {@link selectFirstListFilterOption}, lets a caller iterate every option by name. */
-  async selectListFilterOption(name: string): Promise<void> {
+   * unlike {@link selectFirstListFilterOption}, lets a caller iterate every option by name.
+   * `label` is the filter's own column label, used to reopen the popover via {@link
+   * ensurePopoverOpen} if it has unexpectedly closed since it was last opened. */
+  async selectListFilterOption(name: string, label: string): Promise<void> {
+    await this.ensurePopoverOpen(label);
     // A short explicit timeout - with 17 filters to get through, a single option that fails to
     // match (e.g. a name-normalization edge case) should fail fast with a clear error instead of
     // silently consuming the whole test's time budget waiting for a button that will never appear.
-    const target = this.getFilterPopover().locator(`xpath=.//button[normalize-space()=${xpathLiteral(name)}]`);
-    try {
-      await target.click({ timeout: 10_000 });
-    } catch (e) {
-      const html = await this.getFilterPopover().innerHTML().catch(() => '(popover not found)');
-      // eslint-disable-next-line no-console
-      console.log(`DEBUG selectListFilterOption('${name}') popover HTML:\n${html.slice(0, 3000)}`);
-      throw e;
-    }
+    await this.getFilterPopover()
+      .locator(`xpath=.//button[normalize-space()=${xpathLiteral(name)}]`)
+      .click({ timeout: 10_000 });
   }
 
   // ----- Add/Edit modal: generic field discovery -----
@@ -552,11 +606,8 @@ export class TacticsPage extends BasePage {
   }
 
   /**
-   * Fully validates one modal dropdown: reads its real options, and selects either every one of
-   * them (small/medium lists) or a representative first/middle/last sample (lists larger than
-   * {@link LARGE_OPTION_SAMPLE_THRESHOLD}) - some Tactics dropdowns (e.g. Program) have 300+
-   * options, and clicking through all of them would turn this smoke test into a multi-hour run.
-   * After each selection, diffs the modal's labeled fields against a snapshot taken just before,
+   * Fully validates one modal dropdown: reads and selects every real option, including large
+   * option lists. After each selection, it diffs the modal's labeled fields against a snapshot taken just before,
    * so any dependent field a specific option reveals is caught and filled/verified.
    */
   async validateModalDropdown(field: ModalFieldInfo): Promise<ModalDropdownResult> {
@@ -565,8 +616,7 @@ export class TacticsPage extends BasePage {
     );
     expect(allOptions.length, `Dropdown '${field.label}' has no selectable options.`).toBeGreaterThan(0);
 
-    const selectableOptions = allOptions.filter((text) => !CREATABLE_OPTION_PATTERN.test(text));
-    const optionsToTest = sampleOptions(selectableOptions);
+    const optionsToTest = allOptions;
     const dependentFieldsByOption: Record<string, string[]> = {};
 
     for (const option of optionsToTest) {
@@ -588,10 +638,8 @@ export class TacticsPage extends BasePage {
       const fieldsAfter = await this.getOrderedModalFields();
       const selectAfter = fieldsAfter.find((f) => f.label === field.label);
 
-      // Defends against any other "creatable" dropdown not caught by CREATABLE_OPTION_PATTERN: if
-      // the field is no longer a <select> after this selection, it swapped into a free-text "type
-      // a new value" input instead of picking a real option - press Escape to back out rather
-      // than treat it as a normal selection (and never touch its confirm/save control).
+      // A selection may swap this select for a free-text field. Back out of that data-creation
+      // path immediately and never touch its confirm/save control.
       if (!selectAfter || selectAfter.tag !== 'select') {
         if (selectAfter) await selectAfter.locator.press('Escape').catch(() => {});
         continue;
@@ -609,13 +657,13 @@ export class TacticsPage extends BasePage {
       dependentFieldsByOption[option] = newFields.map((f) => f.label);
     }
 
-    return { label: field.label, options: allOptions, sampled: allOptions.length > LARGE_OPTION_SAMPLE_THRESHOLD, dependentFieldsByOption };
+    return { label: field.label, options: allOptions, dependentFieldsByOption };
   }
 
   /**
    * Walks the currently open Add/Edit modal field-by-field in on-screen order - not "fill
    * everything, then check every dropdown afterward". A plain field is filled and verified the
-   * moment it's reached; a dropdown has its options selected/sampled and verified (via {@link
+   * moment it's reached; a dropdown has every option selected and verified (via {@link
    * validateModalDropdown}) the moment it's reached, including any dependent field a specific
    * option reveals. Because the field list is re-read fresh before each step, a field that only
    * appears after an earlier dropdown's selection is picked up in its real position, not missed.
