@@ -1,10 +1,10 @@
 import { test, expect } from '../fixtures/page-fixtures';
+import { env } from '../config/env';
 import { EXPECTED_ROLE_OPTIONS, DEFAULT_ROLE } from '../pages/user.page';
 
 // Credentials are loaded from .env via dotenv (configured in playwright.config.ts)
-const BASE_URL = process.env.BASE_URL ?? '';
-const USERNAME = process.env.APP_USERNAME ?? '';
-const PASSWORD = process.env.APP_PASSWORD ?? '';
+const BASE_URL = env.baseUrl;
+const { username: USERNAME, password: PASSWORD } = env.admin;
 
 test('TC08 - Verify the Users table loads, search narrows results, Edit opens without saving, and the Add User form/Role picker work correctly, without saving @smoke', async ({
   page,
@@ -19,7 +19,7 @@ test('TC08 - Verify the Users table loads, search narrows results, Edit opens wi
   );
   richReport.fact('Application URL', BASE_URL);
   richReport.fact('Username', USERNAME);
-  richReport.fact('Password', '*'.repeat(PASSWORD.length));
+  richReport.fact('Password', '********');
 
   await page.setViewportSize({ width: 1920, height: 1080 });
 

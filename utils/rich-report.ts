@@ -13,12 +13,20 @@ export interface ComparisonRow {
   fields: ComparisonField[];
 }
 
+export interface RoleMatrixRow {
+  role: string;
+  scenario: string;
+  status: 'PASS' | 'FAIL' | 'N/A';
+  details: string;
+}
+
 export type RichReportSection =
   | { type: 'scenario'; text: string }
   | { type: 'fact'; label: string; value: string }
   | { type: 'list'; label: string; items: string[] }
   | { type: 'highlight'; label: string; status: 'success' | 'failure'; fields: Record<string, string> }
-  | { type: 'dataComparison'; label: string; rows: ComparisonRow[] };
+  | { type: 'dataComparison'; label: string; rows: ComparisonRow[] }
+  | { type: 'roleMatrix'; rows: RoleMatrixRow[] };
 
 export interface RichReportScreenshot {
   title: string;
@@ -69,6 +77,16 @@ export class RichReport {
   /** A field-by-field Dashboard-vs-exported-file comparison, one card per row, each field colored by match/mismatch. */
   dataComparison(label: string, rows: ComparisonRow[]): void {
     this.sections.push({ type: 'dataComparison', label, rows });
+  }
+
+  /**
+   * A Role x Scenario results table - one row per (role, sub-scenario) pair, each PASS/FAIL/N/A
+   * with a details message. Build the full row list across every role first (accumulate it
+   * locally as the test runs each role in turn) and call this once at the end, since the
+   * matrix renders as a single panel.
+   */
+  roleMatrix(rows: RoleMatrixRow[]): void {
+    this.sections.push({ type: 'roleMatrix', rows });
   }
 
   /**

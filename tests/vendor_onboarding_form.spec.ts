@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures/page-fixtures';
+import { env } from '../config/env';
 import { EXPECTED_COLUMNS } from '../pages/vendorOnboardingForm.page';
 
 // Runs every test in this file headed (with a visible pause after each dropdown selection, in
@@ -6,9 +7,8 @@ import { EXPECTED_COLUMNS } from '../pages/vendorOnboardingForm.page';
 test.use({ headless: false });
 
 // Credentials are loaded from .env via dotenv (configured in playwright.config.ts)
-const BASE_URL = process.env.BASE_URL ?? '';
-const USERNAME = process.env.APP_USERNAME ?? '';
-const PASSWORD = process.env.APP_PASSWORD ?? '';
+const BASE_URL = env.baseUrl;
+const { username: USERNAME, password: PASSWORD } = env.admin;
 
 function maskUsername(username: string): string {
   return `${username.slice(0, 5)}*****`;

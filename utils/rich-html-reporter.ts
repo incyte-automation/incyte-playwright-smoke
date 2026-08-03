@@ -50,9 +50,9 @@ function getSectionTitle(specFile: string, testTitle: string): string {
   return SECTION_RULES.find((rule) => rule.matches(normalizedFile, normalizedTitle))?.title ?? OTHER_SECTION_TITLE;
 }
 
-/** Extracts the leading "TCnn" number from a test title, for sorting within a topic group. */
+/** Extracts the "TCnn" number from a test title (e.g. "TC61", "OH-TC-01", "TL-TC-01"), for sorting within a topic group. */
 function getTestCaseNumber(humanTitle: string): number {
-  const match = humanTitle.match(/^TC[_]?(\d+)/i);
+  const match = humanTitle.match(/TC[-_]?(\d+)/i);
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
@@ -244,6 +244,30 @@ function renderSection(section: RichReportSection): string {
       </div>`;
   }
 
+  if (section.type === 'roleMatrix') {
+    const statusClass = (status: string) => (status === 'PASS' ? 'pill-pass' : status === 'FAIL' ? 'pill-fail' : 'pill-na');
+    const rows = section.rows
+      .map(
+        (row) => `
+          <tr class="role-matrix-row ${statusClass(row.status)}">
+            <td>${escapeHtml(row.role)}</td>
+            <td>${escapeHtml(row.scenario)}</td>
+            <td><span class="pill ${statusClass(row.status)}">${escapeHtml(row.status)}</span></td>
+            <td>${escapeHtml(row.details)}</td>
+          </tr>`,
+      )
+      .join('');
+
+    return `
+      <div class="panel role-matrix">
+        <div class="block-label">Role-Based Scenario Results</div>
+        <table class="comparison-table role-matrix-table">
+          <thead><tr><th>Role</th><th>Scenario</th><th>Status</th><th>Details</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
   const isSuccess = section.status === 'success';
   const fieldRows = Object.entries(section.fields)
     .map(
@@ -378,6 +402,12 @@ const PAGE_STYLES = `
   table.comparison-table th { background: var(--paper); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-faint); }
   table.comparison-table tr.cell-match td { background: var(--pass-bg); color: var(--pass-ink); }
   table.comparison-table tr.cell-mismatch td { background: var(--fail-bg); color: var(--fail-ink); }
+  table.role-matrix-table tr.role-matrix-row.pill-pass td { background: var(--pass-bg); }
+  table.role-matrix-table tr.role-matrix-row.pill-fail td { background: var(--fail-bg); }
+  table.role-matrix-table tr.role-matrix-row.pill-na td { background: var(--surface); color: var(--ink-faint); }
+  .pill.pill-pass { background: var(--pass-bg); color: var(--pass-ink); }
+  .pill.pill-fail { background: var(--fail-bg); color: var(--fail-ink); }
+  .pill.pill-na { background: var(--line); color: var(--ink-soft); }
   .shot-card { margin: 0 0 22px; }
   .shot-title { font-weight: 700; font-size: 13.5px; }
   .shot-timestamp { color: var(--accent-ink); font-size: 12px; margin: 2px 0 8px; font-weight: 500; }

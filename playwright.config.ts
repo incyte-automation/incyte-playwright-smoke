@@ -1,16 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-
-/**
- * Read environment variables from file.
- * https://github.com/motdotla/dotenv
- */
-import dotenv from 'dotenv';
-import path from 'path';
-
-// `override: true` is required on Windows: USERNAME is a reserved OS
-// environment variable (the logged-in account name) and would otherwise
-// take precedence over the value defined in .env.
-dotenv.config({ path: path.resolve(__dirname, '.env'), override: true });
+import { env } from './config/env';
 
 // Playwright's own reporters (HTML report, console output) render Date/time values in the
 // process's local timezone by default. Setting TZ here — before workers spawn, so they inherit
@@ -83,7 +72,7 @@ export default defineConfig({
   /* Shared settings for all the projects below. */
   use: {
     /* Base URL to use in actions like `await page.goto('')`. */
-    baseURL: process.env.BASE_URL,
+    baseURL: env.baseUrl,
 
     /* Keep the trace for any failed test (no retry required to capture it). */
     trace: 'retain-on-failure',
