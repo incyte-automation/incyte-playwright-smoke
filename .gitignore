@@ -17,5 +17,6 @@ local.settings.json
 
 reports/
 
-#env file
+#.env files
 .env
+
