@@ -6,6 +6,7 @@ import { TargetListsPage } from '../pages/targetLists.page';
 import { VendorConfigPage } from '../pages/vendorConfig.page';
 import { VendorOnboardingFormPage } from '../pages/vendorOnboardingForm.page';
 import { DataIngestionPage } from '../pages/dataIngestion.page';
+import { EngagementReportPage } from '../pages/engagementReport.page';
 import { ErrorReportPage } from '../pages/errors.page';
 import { UserPage } from '../pages/user.page';
 import { RolesPermissionsPage } from '../pages/rolesPermissions.page';
@@ -20,6 +21,7 @@ type PageFixtures = {
   vendorConfigPage: VendorConfigPage;
   vendorOnboardingFormPage: VendorOnboardingFormPage;
   dataIngestionPage: DataIngestionPage;
+  engagementReportPage: EngagementReportPage;
   errorReportPage: ErrorReportPage;
   userPage: UserPage;
   rolesPermissionsPage: RolesPermissionsPage;
@@ -54,6 +56,10 @@ export const test = base.extend<PageFixtures>({
 
   dataIngestionPage: async ({ page }, use) => {
     await use(new DataIngestionPage(page));
+  },
+
+  engagementReportPage: async ({ page }, use) => {
+    await use(new EngagementReportPage(page));
   },
 
   errorReportPage: async ({ page }, use) => {
