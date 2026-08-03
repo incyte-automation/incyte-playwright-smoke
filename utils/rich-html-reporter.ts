@@ -72,7 +72,7 @@ function groupByRole(entries: ReportEntry[]): ReportRoleGroup[] {
 
 // Sections appear in this order when present; any test that doesn't match one of these falls
 // into a trailing "Other Verifications" group. Matched by spec file (lowercased) — each topic
-// lives in its own spec file. Scoped to the Smoke framework's 11 topics only.
+// lives in its own spec file. Scoped to the Smoke framework's 12 topics only.
 const SECTION_RULES: Array<{ title: string; matches: (specFile: string, testTitle: string) => boolean }> = [
   { title: 'Login Page Verification', matches: (f) => f.includes('/login/') || f.includes('login.spec') },
   { title: 'Operations Home Verification', matches: (f) => f.includes('operation_home') || f.includes('operation-home') },
@@ -80,6 +80,7 @@ const SECTION_RULES: Array<{ title: string; matches: (specFile: string, testTitl
   { title: 'Tactics Page Verification', matches: (f) => f.includes('tactics.spec') },
   { title: 'Target List Verification', matches: (f) => f.includes('targetlist.spec') || f.includes('target-list') },
   { title: 'Data Ingestion Verification', matches: (f) => f.includes('data_ingestion') || f.includes('data-ingestion') },
+  { title: 'Engagement Report Verification', matches: (f) => f.includes('engagementreport') },
   { title: 'Error Report Verification', matches: (f) => f.includes('error.spec') },
   { title: 'Users Page Verification', matches: (f) => f.includes('user.spec') },
   { title: 'Roles & Permissions Verification', matches: (f) => f.includes('roles-permissions') || f.includes('roles_permissions') },
@@ -448,6 +449,10 @@ const PAGE_STYLES = `
   .test-section.expanded .toggle-arrow { transform: rotate(90deg); }
   .section-header { cursor: pointer; }
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow-sm); }
+  .reason-panel { background: var(--fail-bg); border: 1px solid #f3a3a0; border-left: 4px solid var(--fail-strong); border-radius: 10px; padding: 14px 18px; margin: 0 0 16px; }
+  .reason-panel-label { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fail-ink); margin-bottom: 6px; }
+  .reason-panel ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; color: var(--fail-ink); }
+  .summary-reason { font-size: 12px; color: var(--fail-ink); margin-top: 3px; line-height: 1.4; }
   .block-label { font-weight: 700; font-size: 12.5px; letter-spacing: 0.01em; margin-bottom: 6px; color: var(--ink); }
   .scenario-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink); }
   .fact-label { font-weight: 700; font-size: 13.5px; }
@@ -488,20 +493,43 @@ const PAGE_STYLES = `
 `;
 
 function renderSummaryRow(entry: ReportEntry): string {
+  // A short, plain-language reason shown right in the overview table for anything that didn't
+  // pass, so a reader scanning the summary doesn't have to open every failed row just to learn why.
+  const reasonLine =
+    entry.status !== 'passed' && entry.payload.failureReasons.length > 0
+      ? `<div class="summary-reason">${escapeHtml(entry.payload.failureReasons[0])}</div>`
+      : '';
+
   return `
     <tr class="summary-row" data-status="${entry.status}">
-      <td><a href="#${entry.slug}">${escapeHtml(entry.humanTitle)}</a></td>
+      <td><a href="#${entry.slug}">${escapeHtml(entry.humanTitle)}</a>${reasonLine}</td>
       <td><span class="badge">${escapeHtml(entry.browser)}</span></td>
       <td><span class="pill ${entry.status}">${entry.status.toUpperCase()}</span></td>
       <td>${formatDuration(entry.durationMs)}</td>
     </tr>`;
 }
 
+<<<<<<< HEAD
 function renderFailureReason(reason: string): string {
   return `
     <div class="panel failure-reason-panel">
       <div class="failure-reason-heading"><span class="highlight-icon">✗</span> Test Failed</div>
       <p class="failure-reason-text">${escapeHtml(reason)}</p>
+=======
+/**
+ * The "why this failed" callout shown above a failed/timed-out test's own narrative - the plain-
+ * language reason(s) extracted from whatever actually threw, so a reader never has to open the
+ * trace just to learn a search found no matches or an element never appeared.
+ */
+function renderReasonPanel(entry: ReportEntry): string {
+  if (entry.status === 'passed' || entry.payload.failureReasons.length === 0) return '';
+  const items = entry.payload.failureReasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('');
+  const label = entry.status === 'timedOut' ? 'Why this timed out' : 'Why this failed';
+  return `
+    <div class="reason-panel">
+      <div class="reason-panel-label">${escapeHtml(label)}</div>
+      <ul>${items}</ul>
+>>>>>>> main
     </div>`;
 }
 
@@ -526,7 +554,7 @@ function renderTestSection(entry: ReportEntry): string {
         <a class="back-link" href="#top">&uarr; Top</a>
       </div>
       <div class="layout section-body" id="${entry.slug}-body">
-        <div class="left-col">${left || '<div class="panel">No narrative recorded.</div>'}</div>
+        <div class="left-col">${renderReasonPanel(entry)}${left || '<div class="panel">No narrative recorded.</div>'}</div>
         <div class="right-col">${right}</div>
       </div>
     </section>`;
