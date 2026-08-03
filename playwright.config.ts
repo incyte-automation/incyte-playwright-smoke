@@ -94,7 +94,7 @@ export default defineConfig({
     /* Delay between every browser action (click, fill, etc.) so a headed run (--headed) is easy
      * to follow along with. Has no visible effect in the default headless mode. */
     launchOptions: {
-      slowMo: 500,
+      slowMo: 100,
     },
   },
 

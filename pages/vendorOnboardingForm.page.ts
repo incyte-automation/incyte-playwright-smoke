@@ -104,10 +104,18 @@ export class VendorOnboardingFormPage extends BasePage {
     this.addAnotherSubTacticButton = page.getByRole('button', { name: 'Add Another Sub-Tactic', exact: true });
   }
 
-  /** Navigates to the Vendor Onboarding Form page via the sidebar nav link. */
+  /**
+   * Navigates to the Vendor Onboarding Form page via the sidebar nav link, and waits until the
+   * page has genuinely finished loading - heading visible AND the table settled on real
+   * submission data (or a confirmed empty state) - not just the heading. The table's data fetch
+   * lags well behind the rest of the page (see {@link waitForTableLoaded}), so returning right
+   * after the heading appears would leave callers free to screenshot a still-shimmering skeleton
+   * table instead of the real page.
+   */
   async goto(): Promise<void> {
     await this.click(this.navLink);
     await expect(this.pageHeading, 'Vendor Onboarding Form page did not load.').toBeVisible({ timeout: WAIT_TIMEOUT });
+    await this.waitForTableLoaded();
   }
 
   /**
@@ -286,7 +294,10 @@ export class VendorOnboardingFormPage extends BasePage {
    * for whatever comes next in form order. Fails with the dropdown's own name if any of this
    * doesn't hold.
    */
-  private async validateOneSelect(name: string): Promise<SelectVerificationResult & { filledDependentFieldNames: string[] }> {
+  private async validateOneSelect(
+    name: string,
+    onDropdownOpen?: (name: string, option: string) => Promise<void>,
+  ): Promise<SelectVerificationResult & { filledDependentFieldNames: string[] }> {
     const select = this.page.locator(`select[name="${name}"]`);
     await expect(select, `Dropdown '${name}' is not visible.`).toBeVisible();
     await expect(select, `Dropdown '${name}' is not enabled.`).toBeEnabled();
@@ -316,6 +327,12 @@ export class VendorOnboardingFormPage extends BasePage {
       // for a moment first - rather than jumping straight to the new value with nothing to watch.
       await this.click(select);
       await this.page.waitForTimeout(DROPDOWN_OPEN_PAUSE_MS);
+
+      // Lets a caller capture evidence (e.g. a report screenshot) of the dropdown open with its
+      // options visible, right before the option below is selected and the dropdown closes.
+      if (onDropdownOpen) {
+        await onDropdownOpen(name, option);
+      }
 
       await select.selectOption({ label: option });
       const selectedText = await select.evaluate((element) => (element as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? '');
@@ -366,7 +383,10 @@ export class VendorOnboardingFormPage extends BasePage {
    * up only the fields that weren't already processed, instead of redoing the whole form. Pass
    * the previous call's `processedNames` back in for that.
    */
-  async validateFormFieldsInOrder(skipNames: Set<string> = new Set()): Promise<FormValidationResult> {
+  async validateFormFieldsInOrder(
+    skipNames: Set<string> = new Set(),
+    onDropdownOpen?: (name: string, option: string) => Promise<void>,
+  ): Promise<FormValidationResult> {
     const processedNames = new Set(skipNames);
     const filledFieldNames: string[] = [];
     const dropdownResults: Record<string, SelectVerificationResult> = {};
@@ -379,7 +399,7 @@ export class VendorOnboardingFormPage extends BasePage {
       if (!next) break;
 
       if (next.tag === 'select') {
-        const result = await this.validateOneSelect(next.name);
+        const result = await this.validateOneSelect(next.name, onDropdownOpen);
         dropdownResults[next.name] = { options: result.options, dependentFieldsByOption: result.dependentFieldsByOption };
         processedNames.add(next.name);
         // Dependent text fields validateOneSelect already filled shouldn't be redone when the

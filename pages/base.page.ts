@@ -19,6 +19,10 @@ export class BasePage {
   // just swap depending on the sidebar's current state.
   private readonly sidebarCollapseToggle: Locator;
   private readonly firstSidebarLinkLabel: Locator;
+  // Every sidebar nav link "panel" (icon + label container) - collapsing only hides the text
+  // label span, not the link itself, so these should stay visible whether the sidebar is
+  // collapsed or expanded.
+  private readonly sidebarNavLinks: Locator;
 
   constructor(protected readonly page: Page) {
     this.darkModeToggle = page.getByRole('button', { name: 'Toggle theme' });
@@ -27,6 +31,7 @@ export class BasePage {
     this.sidebarNav = page.locator('nav').first();
     this.sidebarCollapseToggle = page.getByTitle(/^(Collapse|Expand) sidebar$/);
     this.firstSidebarLinkLabel = this.sidebarNav.locator('a span.whitespace-nowrap').first();
+    this.sidebarNavLinks = this.sidebarNav.locator('a[title]');
   }
 
   async goto(path: string): Promise<void> {
@@ -138,7 +143,7 @@ export class BasePage {
     await this.click(this.sidebarCollapseToggle);
   }
 
-  /** Verifies the sidebar is now collapsed: narrower than before, link labels hidden, and the toggle now offers to expand it. */
+  /** Verifies the sidebar is now collapsed: narrower than before, link labels hidden, the toggle now offers to expand it, and every nav link panel is still visible (icon-only). */
   async assertSidebarCollapsed(widthBeforeCollapse: number): Promise<void> {
     await expect(this.sidebarCollapseToggle, 'Sidebar toggle did not switch to "Expand sidebar" after collapsing.').toHaveAttribute(
       'title',
@@ -148,9 +153,10 @@ export class BasePage {
     await expect
       .poll(() => this.getSidebarWidth(), { timeout: 5_000 })
       .toBeLessThan(widthBeforeCollapse);
+    await this.assertSidebarPanelsVisible('Sidebar nav panel is not visible after collapsing.');
   }
 
-  /** Verifies the sidebar is back to expanded: original width restored, link labels visible again, and the toggle now offers to collapse it. */
+  /** Verifies the sidebar is back to expanded: original width restored, link labels visible again, the toggle now offers to collapse it, and every nav link panel is still visible. */
   async assertSidebarExpanded(expectedWidth: number): Promise<void> {
     await expect(this.sidebarCollapseToggle, 'Sidebar toggle did not switch back to "Collapse sidebar" after expanding.').toHaveAttribute(
       'title',
@@ -160,5 +166,15 @@ export class BasePage {
     await expect
       .poll(() => this.getSidebarWidth(), { timeout: 5_000 })
       .toBe(expectedWidth);
+    await this.assertSidebarPanelsVisible('Sidebar nav panel is not visible after expanding.');
+  }
+
+  /** Verifies every sidebar nav link panel (icon + label container) is visible - true in both the collapsed (icon-only) and expanded state, since collapsing only hides the text label span, never the link itself. */
+  private async assertSidebarPanelsVisible(message: string): Promise<void> {
+    const count = await this.sidebarNavLinks.count();
+    expect(count, 'Sidebar has no nav link panels to verify.').toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      await expect(this.sidebarNavLinks.nth(i), message).toBeVisible();
+    }
   }
 }
