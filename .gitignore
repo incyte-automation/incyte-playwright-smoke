@@ -16,3 +16,9 @@ local.settings.json
 *.log
 
 reports/
+
+#.env files
+.env
+
+#env file
+.env
