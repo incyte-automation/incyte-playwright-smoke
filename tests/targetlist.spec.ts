@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures/page-fixtures';
 import { env } from '../config/env';
 import { TARGET_LIST_FILTERS } from '../pages/targetLists.page';
 import type { LoginPage } from '../pages/login.page';
-import type { TargetListsPage, VendorRow } from '../pages/targetLists.page';
+import type { TargetListsPage, VendorRow, DatedVendorRow } from '../pages/targetLists.page';
 import type { RoleMatrixRow } from '../utils/rich-report';
 
 type RoleName = 'Admin' | 'Operations' | 'Business';
@@ -29,22 +29,42 @@ function masked(username: string): string {
 // Business - each role's validations run to completion before the next role starts.
 const ROLE_ORDER: RoleName[] = ['Admin', 'Operations', 'Business'];
 
-// A wide, fixed date range used by the TL Sent / PLD Received filters - the "dd-mm-yyyy" text next
-// to each input is only a display mask; the inputs are native <input type="date"> elements, which
-// Playwright's fill() requires in ISO yyyy-mm-dd form regardless of that display formatting.
-const WIDE_RANGE_ISO = '2024-01-01 to 2027-12-31';
-const WIDE_RANGE_FROM = '2024-01-01';
-const WIDE_RANGE_TO = '2027-12-31';
+// The Target List grid's date columns, by index within a row - shared by the TL Sent / PLD
+// Received date filter scenarios (TL-TC-05 / TL-TC-06).
+const TL_SENT_DATE_COLUMN = 3;
+const PLD_RECEIVED_DATE_COLUMN = 4;
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-/** Parses a grid date cell ("17 Jun 2026") into a Date, or null for a "NULL" placeholder value. */
+/** Parses a grid date cell ("Jun 17, 2026") into a Date, or null for a "NULL" placeholder value. */
 function parseGridDate(text: string): Date | null {
   if (!text || text.trim().toUpperCase() === 'NULL') return null;
   const parsed = new Date(text.trim());
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/** Formats a Date as the ISO yyyy-mm-dd form the native date-range `<input type="date">` filters require - using local date parts (not `toISOString()`, which shifts to UTC and can land on the wrong day). */
+function toIsoDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/** Every distinct non-NULL date found across a set of grid rows' `date` column, sorted chronologically, paired with the ISO form needed to drive the date-range filter inputs. */
+function distinctGridDates(rows: DatedVendorRow[]): Array<{ display: string; iso: string }> {
+  const isoToDisplay = new Map<string, string>();
+  for (const row of rows) {
+    const parsed = parseGridDate(row.date);
+    if (!parsed) continue;
+    const iso = toIsoDateInput(parsed);
+    if (!isoToDisplay.has(iso)) isoToDisplay.set(iso, row.date);
+  }
+  return Array.from(isoToDisplay.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([iso, display]) => ({ display, iso }));
 }
 
 function formatElapsed(startedAtMs: number): string {
@@ -262,8 +282,9 @@ test.describe('Target Lists', () => {
   });
 
   test('TL-TC-05 - Verify TL Sent Date Filter', async ({ page, loginPage, targetListsPage, richReport }) => {
+    test.setTimeout(300_000);
     richReport.scenario(
-      'Verify the TL Sent date-range filter: applying a wide range narrows the grid, and a representative sample of records (first, middle, last) fall within the selected range - without iterating every row.',
+      'Verify the TL Sent date filter: every TL Sent date currently present in the grid is read dynamically (no hardcoded dates), each is selected and applied individually, only records whose TL Sent date matches exactly are returned, a screenshot is captured, and the filter is cleared before moving to the next date.',
     );
     richReport.fact('Application URL', env.baseUrl);
 
@@ -271,36 +292,38 @@ test.describe('Target Lists', () => {
 
     await forEachRole(loginPage, targetListsPage, async ({ role, credentials }) => {
       richReport.fact(`${role} Username`, masked(credentials.username));
-      richReport.fact(`${role} Role - TL Sent Range:`, WIDE_RANGE_ISO);
+
+      const allRows = await targetListsPage.getAllMatchingRowsWithDate(TL_SENT_DATE_COLUMN);
+      const dates = distinctGridDates(allRows);
+      richReport.list(`${role} Role - TL Sent Dates Found`, dates.map((d) => d.display));
+
+      if (dates.length === 0) {
+        matrix.skip(role, 'TL Sent Date Filter', 'Not Applicable - no TL Sent date values are currently available in the grid.');
+        return;
+      }
 
       await matrix.record(role, 'TL Sent Date Filter', async () => {
-        await targetListsPage.setDateRangeFilter('TL Sent', WIDE_RANGE_FROM, WIDE_RANGE_TO);
-        const rows = await targetListsPage.getVisibleActivityRows();
-        const total = rows.length;
-        expect(total, 'TL Sent date filter narrowed the grid to no records.').toBeGreaterThan(0);
+        for (const { display, iso } of dates) {
+          await targetListsPage.setDateRangeFilter('TL Sent', iso, iso);
+          const matches = await targetListsPage.getAllMatchingRowsWithDate(TL_SENT_DATE_COLUMN);
+          expect(matches.length, `TL Sent date filter for "${display}" narrowed the grid to no records.`).toBeGreaterThan(0);
 
-        await richReport.screenshot(page, `TL Sent Date Filter - ${role} role (${total} combinations)`, { fullPage: false });
+          for (const row of matches) {
+            const rowDate = parseGridDate(row.date);
+            expect(rowDate, `Matched row has no parseable TL Sent date: ${JSON.stringify(row)}`).not.toBeNull();
+            expect(
+              toIsoDateInput(rowDate!),
+              `Matched row's TL Sent date "${row.date}" does not equal the selected date "${display}": ${JSON.stringify(row)}`,
+            ).toBe(iso);
+          }
 
-        const sample = await targetListsPage.sampleVisibleRows(3);
-        for (const row of sample) {
-          const date = parseGridDate(row.date);
-          expect(date, `Sampled row has no parseable TL Sent date: ${JSON.stringify(row)}`).not.toBeNull();
-          expect(
-            date!.getTime(),
-            `Sampled TL Sent date "${row.date}" falls outside ${WIDE_RANGE_ISO}.`,
-          ).toBeGreaterThanOrEqual(new Date('2024-01-01').getTime());
-          expect(
-            date!.getTime(),
-            `Sampled TL Sent date "${row.date}" falls outside ${WIDE_RANGE_ISO}.`,
-          ).toBeLessThanOrEqual(new Date('2027-12-31').getTime());
-          await richReport.screenshot(
-            page,
-            `TL Sent Date Filter - ${role} role - ${row.vendor} / ${row.brand} / ${row.indication} (${row.date})`,
-            { fullPage: false },
-          );
+          await richReport.screenshot(page, `TL Sent Date Filter - ${role} role - "${display}" (${matches.length} record(s))`, {
+            fullPage: false,
+          });
+          await targetListsPage.clearDateRangeFilter('TL Sent');
         }
 
-        return `Sampled ${sample.length} of ${total} record(s); all within ${WIDE_RANGE_ISO}`;
+        return `Verified ${dates.length} TL Sent date(s): ${dates.map((d) => d.display).join(', ')}`;
       });
     });
 
@@ -309,8 +332,9 @@ test.describe('Target Lists', () => {
   });
 
   test('TL-TC-06 - Verify PLD Received Date Filter', async ({ page, loginPage, targetListsPage, richReport }) => {
+    test.setTimeout(300_000);
     richReport.scenario(
-      'Verify the PLD Received date-range filter: applying a wide range narrows the grid, and a representative sample of records with a real (non-NULL) PLD Received date fall within the selected range - NULL values are expected and ignored, and every row is not iterated.',
+      'Verify the PLD Received date filter: every PLD Received date currently present in the grid is read dynamically (no hardcoded dates, NULL values excluded), each is selected and applied individually, only records whose PLD Received date matches exactly are returned, a screenshot is captured, and the filter is cleared before moving to the next date - reported as Not Applicable if no real PLD Received date is currently available.',
     );
     richReport.fact('Application URL', env.baseUrl);
 
@@ -318,43 +342,38 @@ test.describe('Target Lists', () => {
 
     await forEachRole(loginPage, targetListsPage, async ({ role, credentials }) => {
       richReport.fact(`${role} Username`, masked(credentials.username));
-      richReport.fact(`${role} Role - PLD Received Range:`, WIDE_RANGE_ISO);
+
+      const allRows = await targetListsPage.getAllMatchingRowsWithDate(PLD_RECEIVED_DATE_COLUMN);
+      const dates = distinctGridDates(allRows);
+      richReport.list(`${role} Role - PLD Received Dates Found`, dates.map((d) => d.display));
+
+      if (dates.length === 0) {
+        matrix.skip(role, 'PLD Received Date Filter', 'Not Applicable - no PLD Received date values are currently available in the grid (all values are NULL).');
+        return;
+      }
 
       await matrix.record(role, 'PLD Received Date Filter', async () => {
-        await targetListsPage.setDateRangeFilter('PLD received', WIDE_RANGE_FROM, WIDE_RANGE_TO);
-        const rows = await targetListsPage.getVisibleActivityRows();
+        for (const { display, iso } of dates) {
+          await targetListsPage.setDateRangeFilter('PLD received', iso, iso);
+          const matches = await targetListsPage.getAllMatchingRowsWithDate(PLD_RECEIVED_DATE_COLUMN);
+          expect(matches.length, `PLD Received date filter for "${display}" narrowed the grid to no records.`).toBeGreaterThan(0);
 
-        if (rows.length === 0) {
-          await richReport.screenshot(page, `PLD Received Date Filter - ${role} role (0 record(s) matched)`, { fullPage: false });
-          return 'No records matched the PLD Received range (all values are NULL) - NULL values ignored as expected';
+          for (const row of matches) {
+            const rowDate = parseGridDate(row.date);
+            expect(rowDate, `Matched row has no parseable PLD Received date: ${JSON.stringify(row)}`).not.toBeNull();
+            expect(
+              toIsoDateInput(rowDate!),
+              `Matched row's PLD Received date "${row.date}" does not equal the selected date "${display}": ${JSON.stringify(row)}`,
+            ).toBe(iso);
+          }
+
+          await richReport.screenshot(page, `PLD Received Date Filter - ${role} role - "${display}" (${matches.length} record(s))`, {
+            fullPage: false,
+          });
+          await targetListsPage.clearDateRangeFilter('PLD received');
         }
 
-        await richReport.screenshot(page, `PLD Received Date Filter - ${role} role (${rows.length} record(s) matched)`, {
-          fullPage: false,
-        });
-
-        const sample = await targetListsPage.sampleVisibleRows(4);
-        let checked = 0;
-        for (const row of sample) {
-          const date = parseGridDate(row.date);
-          if (date === null) continue; // NULL PLD Received values are expected and ignored.
-          checked++;
-          expect(
-            date.getTime(),
-            `Sampled PLD Received date "${row.date}" falls outside ${WIDE_RANGE_ISO}.`,
-          ).toBeGreaterThanOrEqual(new Date('2024-01-01').getTime());
-          expect(
-            date.getTime(),
-            `Sampled PLD Received date "${row.date}" falls outside ${WIDE_RANGE_ISO}.`,
-          ).toBeLessThanOrEqual(new Date('2027-12-31').getTime());
-          await richReport.screenshot(
-            page,
-            `PLD Received Date Filter - ${role} role - ${row.vendor} / ${row.brand} / ${row.indication} (${row.date})`,
-            { fullPage: false },
-          );
-        }
-
-        return `Sampled ${checked} of ${rows.length} record(s) with a real PLD Received date; all within ${WIDE_RANGE_ISO}`;
+        return `Verified ${dates.length} PLD Received date(s): ${dates.map((d) => d.display).join(', ')}`;
       });
     });
 

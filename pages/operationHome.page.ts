@@ -227,10 +227,13 @@ export class OperationHomePage extends BasePage {
 
   /**
    * Opens the "+N more" dialog for a Recent Target Lists / Recent Data Ingestion widget, leaving
-   * it open (for the caller to screenshot), and returns each row's date - read dynamically off
-   * the dialog, in on-screen order - verifying that order is most-recent-first.
+   * it open (for the caller to screenshot), and returns each row's brand name and date - both
+   * read dynamically off the dialog (the brand from its own bold "primary" label element, never
+   * hardcoded), in on-screen order - verifying that order is most-recent-first by date.
    */
-  async openBrandWidgetMoreDialog(widget: Exclude<BrandWidget, 'Live Tactics by Brand'>): Promise<{ dates: string[]; items: string[] }> {
+  async openBrandWidgetMoreDialog(
+    widget: Exclude<BrandWidget, 'Live Tactics by Brand'>,
+  ): Promise<{ brands: string[]; dates: string[]; items: string[] }> {
     const heading = this.brandWidgetHeading(widget);
     await expect(heading, `'${widget}' heading is not visible.`).toBeVisible();
     const moreButton = heading.locator('xpath=following::button[contains(., "more")][1]');
@@ -239,8 +242,21 @@ export class OperationHomePage extends BasePage {
 
     const dialog = this.page.getByRole('dialog');
     await expect(dialog, `'${widget}' dialog did not open.`).toBeVisible();
-    const items = (await dialog.getByRole('listitem').allTextContents()).map((text) => text.trim()).filter(Boolean);
-    expect(items.length, `'${widget}' dialog has no list items.`).toBeGreaterThan(0);
+    const listItems = dialog.getByRole('listitem');
+    const itemCount = await listItems.count();
+    expect(itemCount, `'${widget}' dialog has no list items.`).toBeGreaterThan(0);
+
+    const items = (await listItems.allTextContents()).map((text) => text.trim()).filter(Boolean);
+
+    const brands: string[] = [];
+    for (let i = 0; i < itemCount; i++) {
+      // The brand name is the item's own bold "primary" label, distinct from the sublabel
+      // (indication, or "by <vendor>") beneath it - read via that element rather than splitting
+      // the item's full text, since it's the row's actual identifying element, not a text-format assumption.
+      const brand = (await listItems.nth(i).locator('.font-semibold.text-primary').first().innerText()).trim();
+      expect(brand.length, `'${widget}' dialog item ${i} has no recognizable brand name.`).toBeGreaterThan(0);
+      brands.push(brand);
+    }
 
     const dates = items.map((text) => {
       const match = text.match(OperationHomePage.RECORD_DATE_PATTERN);
@@ -250,7 +266,7 @@ export class OperationHomePage extends BasePage {
     const sortedDescending = [...dates].sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
     expect(dates, `'${widget}' dialog items are not sorted by most recent date.`).toEqual(sortedDescending);
 
-    return { dates, items };
+    return { brands, dates, items };
   }
 
   /** Clicks "View all" inside the currently open brand-widget dialog and returns the destination URL - a one-way trip to the list page, so it doesn't navigate back on its own. */

@@ -32,6 +32,18 @@ function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Strips the trailing "N sends" annotation a TL Sent/PLD Received date cell shows alongside its
+ * primary date when a combination has more than one historical send (e.g. "Jun 15, 2026\n2 sends")
+ * - leaving just the date text itself (or "NULL").
+ */
+function cleanDateCellText(raw: string): string {
+  return raw
+    .replace(/\n/g, ' ')
+    .replace(/\d+\s*sends?\s*$/i, '')
+    .trim();
+}
+
 // ===== TEMP QA FILTER START =====
 // TEMPORARY: QA seed vendors only exist in the TEST environment, not Production - excluded here
 // so every scenario iterates real vendors only. Remove this filter before running against Prod.
@@ -307,7 +319,7 @@ export class TargetListsPage extends BasePage {
     return { from: inputs.nth(0), to: inputs.nth(1) };
   }
 
-  /** Fills both ends of a date-range filter - native <input type="date"> elements, so values must be ISO yyyy-mm-dd - and waits for the grid to settle. */
+  /** Fills both ends of a date-range filter - native <input type="date"> elements, so values must be ISO yyyy-mm-dd - and waits for the grid to settle. Passing the same date for both ends isolates that single day. */
   async setDateRangeFilter(label: 'TL Sent' | 'PLD received', fromIsoDate: string, toIsoDate: string): Promise<void> {
     const { from, to } = this.dateRangeInputs(label);
     await this.fill(from, fromIsoDate);
@@ -315,24 +327,66 @@ export class TargetListsPage extends BasePage {
     await this.page.waitForTimeout(1_000);
   }
 
-  /** Reads {vendor, brand, indication, date} for the first, middle, and last currently-visible rows only - a representative sample, never every row. */
-  async sampleVisibleRows(dateColumnIndex: number): Promise<DatedVendorRow[]> {
+  /**
+   * Clears an applied TL Sent / PLD Received date-range filter by emptying both its inputs - the
+   * filter's own "Clear ... range" chip button only reliably empties one of the two inputs per
+   * click, so both are emptied directly instead - and waits for the grid to settle back to its
+   * unfiltered state.
+   */
+  async clearDateRangeFilter(label: 'TL Sent' | 'PLD received'): Promise<void> {
+    const { from, to } = this.dateRangeInputs(label);
+    await this.fill(from, '');
+    await this.fill(to, '');
+    await this.page.waitForTimeout(1_000);
+  }
+
+  /** Reads {vendor, brand, indication, date} for every row currently shown in "Most recent activity" - the date cell cleaned of any "N sends" annotation. */
+  async getVisibleActivityRowsWithDate(dateColumnIndex: number): Promise<DatedVendorRow[]> {
     const rows = this.mostRecentActivityRows();
     const count = await rows.count();
-    if (count === 0) return [];
-
-    const first = 0;
-    const middle = Math.floor((count - 1) / 2);
-    const last = count - 1;
-    const indexes = Array.from(new Set([first, middle, last]));
-
     const results: DatedVendorRow[] = [];
-    for (const index of indexes) {
-      const base = await this.readRow(rows.nth(index));
-      const date = (await rows.nth(index).locator('td').nth(dateColumnIndex).innerText()).trim();
-      results.push({ ...base, date });
+    for (let i = 0; i < count; i++) {
+      const base = await this.readRow(rows.nth(i));
+      const rawDate = (await rows.nth(i).locator('td').nth(dateColumnIndex).innerText()).trim();
+      results.push({ ...base, date: cleanDateCellText(rawDate) });
     }
     return results;
+  }
+
+  /** Opens "Show all combinations", reads {vendor, brand, indication, date} (date cleaned of any "N sends" annotation) for every row it lists, then closes it. */
+  async getAllCombinationsWithDate(dateColumnIndex: number): Promise<DatedVendorRow[]> {
+    await this.click(this.showAllCombinationsButton);
+    await expect(this.dialog, '"Show all combinations" dialog did not open.').toBeVisible();
+
+    const rows = this.dialog.locator('tbody tr');
+    const count = await rows.count();
+    const results: DatedVendorRow[] = [];
+    for (let i = 0; i < count; i++) {
+      const base = await this.readRow(rows.nth(i));
+      const rawDate = (await rows.nth(i).locator('td').nth(dateColumnIndex).innerText()).trim();
+      results.push({ ...base, date: cleanDateCellText(rawDate) });
+    }
+
+    await this.dialog.getByRole('button', { name: /^(Close|Cancel)$/i }).click();
+    await expect(this.dialog, '"Show all combinations" dialog did not close.').toBeHidden();
+    return results;
+  }
+
+  /**
+   * Every row currently matching the active search/filter, with its date column - drawn from
+   * "Show all combinations" when it's present (more than the single previewed combination),
+   * otherwise from the "Most recent activity" preview alone. Waits (bounded) for "Show all
+   * combinations" to render before deciding it's absent - called right after navigation/a filter
+   * change, its badge count can still be catching up, and checking too early would wrongly fall
+   * back to just the single previewed row.
+   */
+  async getAllMatchingRowsWithDate(dateColumnIndex: number): Promise<DatedVendorRow[]> {
+    await expect(this.mostRecentActivityRows().first(), 'Most recent activity grid did not render.').toBeVisible({ timeout: WAIT_TIMEOUT });
+    const hasShowAll = await this.showAllCombinationsButton
+      .waitFor({ state: 'visible', timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    return hasShowAll ? this.getAllCombinationsWithDate(dateColumnIndex) : this.getVisibleActivityRowsWithDate(dateColumnIndex);
   }
 
   // ----- Send Target List (single vendor) -----

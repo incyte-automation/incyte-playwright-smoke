@@ -369,8 +369,9 @@ test.describe('Operations Home', () => {
       }
 
       await matrix.record(role, 'Recent Target Lists by Brand Dialog', async () => {
-        const { dates } = await operationHomePage.openBrandWidgetMoreDialog('Recent Target Lists by Brand');
-        richReport.list(`${role} Role - Recent Target Lists by Brand - Record Dates`, dates);
+        const { brands, dates } = await operationHomePage.openBrandWidgetMoreDialog('Recent Target Lists by Brand');
+        const entries = brands.map((brand, i) => `Brand: ${brand} | Date: ${dates[i]}`);
+        richReport.list(`${role} Role - Recent Target Lists by Brand - Record Dates`, entries);
         await richReport.screenshot(page, `Recent Target Lists by Brand - ${role} role - dialog opened`, { fullPage: false });
 
         const destination = await operationHomePage.clickBrandWidgetDialogViewAllAndCapture();
@@ -403,8 +404,9 @@ test.describe('Operations Home', () => {
       }
 
       await matrix.record(role, 'Recent Data Ingestion by Brand and Vendor Dialog', async () => {
-        const { dates } = await operationHomePage.openBrandWidgetMoreDialog('Recent Data Ingestion by Brand and Vendor');
-        richReport.list(`${role} Role - Recent Data Ingestion by Brand and Vendor - Record Dates`, dates);
+        const { brands, dates } = await operationHomePage.openBrandWidgetMoreDialog('Recent Data Ingestion by Brand and Vendor');
+        const entries = brands.map((brand, i) => `Brand: ${brand} | Date: ${dates[i]}`);
+        richReport.list(`${role} Role - Recent Data Ingestion by Brand and Vendor - Record Dates`, entries);
         await richReport.screenshot(page, `Recent Data Ingestion by Brand and Vendor - ${role} role - dialog opened`, { fullPage: false });
 
         const destination = await operationHomePage.clickBrandWidgetDialogViewAllAndCapture();
