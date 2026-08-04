@@ -143,8 +143,12 @@ export class ConfigurationPage extends BasePage {
     await this.clearHighlight(this.tableBody);
   }
 
-  /** First row whose text matches, e.g. an existing seed record - lets a round-trip check target
-   * a known-safe existing row instead of a hardcoded name that seed data may not always contain. */
+  /** First row whose text matches, e.g. an existing "QA Automation Test Source" or "QA MultiRole"
+   * seed record - lets the disable/deactivate smoke checks target a known-safe existing row
+   * instead of a hardcoded name that seed data may not always contain. A plain string (rather
+   * than a regex prefix) re-targets the one specific row by its exact, already-known name - this
+   * still resolves correctly (to nothing) once that row is disabled and drops out of the table,
+   * whereas re-filtering by the original generic pattern would just match the next similar row. */
   findRowMatching(pattern: RegExp | string): Locator {
     return this.tableRows.filter({ hasText: pattern }).first();
   }
@@ -198,8 +202,8 @@ export class ConfigurationPage extends BasePage {
     await this.openRowModalByIndex(rowIndex, 'Edit');
   }
 
-  /** Confirms the Edit Source dialog's fields and actions are all present. Reads live
-   * text/labels rather than a screenshot diff. */
+  /** Confirms the Edit Source dialog's fields and actions are all present, per the smoke test's
+   * required field list. Reads live text/labels rather than a screenshot diff. */
   async assertIngestSourceEditFieldsVisible(): Promise<void> {
     await expect(this.modal.getByText('Label', { exact: true })).toBeVisible();
     await expect(this.modal.getByText(/Connection string/i)).toBeVisible();

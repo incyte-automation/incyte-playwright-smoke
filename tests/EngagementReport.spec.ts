@@ -278,15 +278,13 @@ test('TC04 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engageme
 
 // ================= Engagement Report – Operation User Verification =================
 //
-// Kept only in this file, not in .env - the Operation User role isn't one of the credentials the
-// rest of the suite is configured to run as, so its login is scoped to this describe block alone.
 // Confirmed by live login: every control this page needs (date filters, the 4 dropdowns, Search
 // campaign, Group By, Refresh, Dark Mode toggle, sidebar Collapse/Expand) is present and enabled
 // identically to Admin - no permission-based differences exist on this specific page for this role
 // - so these 4 test cases reuse the exact same logic as the Admin versions above, just under this
 // role's own login.
-const OPERATION_USERNAME = 'testoperation@gmail.com';
-const OPERATION_PASSWORD = 'test1234';
+const OPERATION_USERNAME = process.env.OPERATION_USERNAME ?? '';
+const OPERATION_PASSWORD = process.env.OPERATION_PASSWORD ?? '';
 
 test.describe('Operation User Verification', () => {
   test('TC01 - Verify the Engagement Report page loads successfully for the Operation User @smoke', async ({
@@ -516,15 +514,13 @@ test.describe('Operation User Verification', () => {
 
 // ================= Engagement Report – Business User Verification =================
 //
-// Kept only in this file, not in .env - the Business User role isn't one of the credentials the
-// rest of the suite is configured to run as, so its login is scoped to this describe block alone.
 // Confirmed by live login: every control this page needs (date filters, the 4 dropdowns, Search
 // campaign, Group By, Refresh, Dark Mode toggle, sidebar Collapse/Expand) is present and enabled
 // identically to Admin - no permission-based differences exist on this specific page for this role
 // - so these 4 test cases reuse the exact same logic as the Admin versions above, just under this
 // role's own login.
-const BUSINESS_USERNAME = 'testbusiness@gmail.com';
-const BUSINESS_PASSWORD = 'test123';
+const BUSINESS_USERNAME = process.env.BUSINESS_USERNAME ?? '';
+const BUSINESS_PASSWORD = process.env.BUSINESS_PASSWORD ?? '';
 
 test.describe('Business User Verification', () => {
   test('TC01 - Verify the Engagement Report page loads successfully for the Business User @smoke', async ({

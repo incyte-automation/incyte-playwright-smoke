@@ -95,9 +95,10 @@ function getSectionTitle(specFile: string, testTitle: string): string {
   return SECTION_RULES.find((rule) => rule.matches(normalizedFile, normalizedTitle))?.title ?? OTHER_SECTION_TITLE;
 }
 
-/** Extracts the leading "TCnn" number from a test title, for sorting within a topic group. */
+/** Extracts the leading "TCnn" number from a test title, for sorting within a topic group - also
+ * matches a module-scoped id like "DI-TC01" (an optional letters-and-dash prefix ahead of "TC"). */
 function getTestCaseNumber(humanTitle: string): number {
-  const match = humanTitle.match(/^TC[_]?(\d+)/i);
+  const match = humanTitle.match(/^(?:[A-Za-z]+-)?TC[_]?(\d+)/i);
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 

@@ -51,10 +51,10 @@ export class UserPage extends BasePage {
     this.addUserButton = page.getByRole('button', { name: 'Add User' });
     this.searchInput = page.getByPlaceholder(/Search users by name or role/i);
     // A plain name-based locator breaks once a role is selected: the trigger's accessible name
-    // changes from "Role" to "Role" + an active-count badge (e.g. "Role1"), which no longer
-    // matches an exact "Role" query and hangs any later click on it. Located structurally instead
-    // - the trigger is always the first button inside its own wrapper - so it keeps resolving
-    // correctly regardless of whether a filter is currently applied.
+    // changes from "Role" to "Role" + an active-count badge (e.g. "Role1") (confirmed live), which
+    // no longer matches an exact "Role" query and hangs any later click on it. Located
+    // structurally instead - the trigger is always the first button inside its own wrapper - so it
+    // keeps resolving correctly regardless of whether a filter is currently applied.
     this.roleFilterButton = page.locator('div.relative.inline-block').first().locator('button').first();
     this.clearAllFiltersButton = page.getByRole('button', { name: 'Clear all filters', exact: true });
 

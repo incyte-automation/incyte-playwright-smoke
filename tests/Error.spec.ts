@@ -274,11 +274,8 @@ test('TC05 - Sidebar Validation @smoke', async ({ page, loginPage, errorReportPa
 });
 
 // ================= Operation User Verification =================
-//
-// Kept only in this file, not in .env - the Operation User role isn't one of the credentials the
-// rest of the suite is configured to run as, so its login is scoped to this describe block alone.
-const OPERATION_USERNAME = 'testoperation@gmail.com';
-const OPERATION_PASSWORD = 'test1234';
+const OPERATION_USERNAME = process.env.OPERATION_USERNAME ?? '';
+const OPERATION_PASSWORD = process.env.OPERATION_PASSWORD ?? '';
 
 /**
  * Sidebar nav items expected for the Operation User role, in on-screen order - verified by live
@@ -510,11 +507,8 @@ test.describe('Operation User Verification', () => {
 });
 
 // ================= Business User Verification =================
-//
-// Kept only in this file, not in .env - the Business User role isn't one of the credentials the
-// rest of the suite is configured to run as, so its login is scoped to this describe block alone.
-const BUSINESS_USERNAME = 'testbusiness@gmail.com';
-const BUSINESS_PASSWORD = 'test123';
+const BUSINESS_USERNAME = process.env.BUSINESS_USERNAME ?? '';
+const BUSINESS_PASSWORD = process.env.BUSINESS_PASSWORD ?? '';
 
 /**
  * Sidebar nav items expected for the Business User role, in on-screen order - verified by live

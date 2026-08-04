@@ -10,46 +10,39 @@ const ROLE_COLUMN_INDEX: Record<PermissionRole, number> = { Admin: 2, Operations
 
 /**
  * Locators and flows for the Roles & Permissions screen (Administration > Roles & Permissions):
- * the permission matrix table, its expandable page/widget/action groups, the per-role grant
- * toggle buttons, and Save Changes (including the toast it shows on a successful save).
+ * the permission matrix table, its expandable page/widget/action groups, and the per-role grant
+ * toggle buttons.
+ *
+ * Scoped to what the Smoke suite exercises (page load, table/column verification, expanding the
+ * first group, and toggling a single permission on then back off) - it never clicks Save Changes,
+ * so no permission changes are ever persisted.
  */
 export class RolesPermissionsPage extends BasePage {
   private readonly rolesPermissionsNavLink: Locator;
   private readonly pageHeading: Locator;
   private readonly saveChangesButton: Locator;
-  private readonly toastRegion: Locator;
 
   private readonly tableHeaderRow: Locator;
   private readonly tableHeaderCells: Locator;
   private readonly tableBody: Locator;
   private readonly tableRows: Locator;
 
+  // Toast notifications (e.g. "Permissions saved...") render into a fixed corner region outside
+  // the table - same toast component/region used elsewhere in the app (ConfigurationPage).
+  private readonly toastRegion: Locator;
+
   constructor(page: Page) {
     super(page);
     this.rolesPermissionsNavLink = page.getByRole('link', { name: 'Roles & Permissions', exact: true });
     this.pageHeading = page.getByRole('heading', { name: 'Roles & Permissions', exact: true });
     this.saveChangesButton = page.getByRole('button', { name: 'Save Changes', exact: true });
-    this.toastRegion = page.locator('div.fixed.top-4.right-4');
 
     this.tableHeaderRow = page.locator('table thead tr');
     this.tableHeaderCells = this.tableHeaderRow.locator('th');
     this.tableBody = page.locator('table tbody');
     this.tableRows = this.tableBody.locator('tr');
-  }
 
-  /**
-   * Verifies Roles & Permissions is not accessible to the current (role-restricted) user: the
-   * sidebar link is hidden, and the route itself redirects away when hit directly. Uses
-   * `this.page.goto()` directly rather than `this.goto()`, since this class's own `goto()`
-   * override (click the sidebar link) takes no URL argument.
-   */
-  async assertRolesPermissionsNotAccessible(): Promise<void> {
-    await expect(this.rolesPermissionsNavLink).toBeHidden();
-    await this.page.goto('/admin/roles');
-    await expect(this.page).not.toHaveURL(/\/admin\/roles/);
-    // Let the post-redirect dashboard fully settle before a caller (e.g. logout()) interacts with
-    // the header - clicking immediately after the redirect was occasionally flaky.
-    await expect(this.page.getByRole('link', { name: 'Operations Home', exact: true })).toBeVisible();
+    this.toastRegion = page.locator('div.fixed.top-4.right-4');
   }
 
   async goto(): Promise<void> {
@@ -82,6 +75,23 @@ export class RolesPermissionsPage extends BasePage {
 
   async getRowCount(): Promise<number> {
     return this.tableRows.count();
+  }
+
+  /**
+   * Verifies Roles & Permissions is not accessible to the current (role-restricted) user: the
+   * sidebar link is hidden, and the route itself redirects away when hit directly - mirroring
+   * ConfigurationPage.assertConfigurationNotAccessible(). Uses `this.page.goto()` directly rather
+   * than `this.goto()`, since this class's own `goto()` override (click the sidebar link) takes no
+   * URL argument.
+   */
+  async assertRolesPermissionsNotAccessible(): Promise<void> {
+    await expect(this.rolesPermissionsNavLink).toBeHidden();
+    await this.page.goto('/admin/roles');
+    await expect(this.page).not.toHaveURL(/\/admin\/roles/);
+    // Let the post-redirect dashboard fully settle before a caller (e.g. logout()) interacts with
+    // the header - clicking immediately after the redirect was occasionally flaky (see
+    // ConfigurationPage's identical fix).
+    await expect(this.page.getByRole('link', { name: 'Operations Home', exact: true })).toBeVisible();
   }
 
   // ----- Groups -----
@@ -131,18 +141,20 @@ export class RolesPermissionsPage extends BasePage {
 
   /**
    * Finds any row (group header or child permission row) by its exact label text - unlike a
-   * position-based lookup, this keeps resolving to the correct row even after the table's
-   * expand/collapse state changes or resets (which Save Changes does - it re-renders the whole
-   * table back to its default, fully-expanded state).
+   * position-based lookup (e.g. {@link firstEditableRowUnderFirstGroup}), this keeps resolving to
+   * the correct row even after the table's expand/collapse state changes or resets (which Save
+   * Changes does - it re-renders the whole table back to its default, fully-expanded state).
    *
    * Matched via a regex that tolerates *zero or more* whitespace between words, rather than a
    * plain `hasText` string: a group row's first cell renders its name and section as two separate
    * elements with no actual whitespace character between them in the source markup (e.g.
    * "Operations Home" + "Overview") - CSS alone stacks them onto visually separate lines. A label
    * captured via {@link getRowLabel} uses `.innerText()`, which reflects that rendered layout and
-   * so carries a newline between them - but `hasText` matches against the element's raw
-   * `textContent`, which has no such separator at all, so a `\s+`-joined pattern still fails to
-   * match and hangs any later action on the resulting empty locator.
+   * so carries a newline between them (e.g. "Operations Home\nOverview") - but `hasText` matches
+   * against the element's raw `textContent`, which has no such separator at all (confirmed live:
+   * `textContent` here is exactly "Operations HomeOverview", zero characters between "Home" and
+   * "Overview") - so a `\s+`-joined pattern still fails to match and hangs any later action on the
+   * resulting empty locator.
    */
   private matchingRows(label: string): Locator {
     const pattern = label
@@ -153,7 +165,7 @@ export class RolesPermissionsPage extends BasePage {
     // Case-insensitive: an "ACTION" row label renders that way via CSS `text-transform:
     // uppercase` - `.innerText()` (used to capture labels) reflects that rendered casing, but
     // `hasText` matches against the raw, un-transformed `textContent` ("Action"), so a
-    // case-sensitive pattern would silently match zero rows.
+    // case-sensitive pattern silently matches zero rows (confirmed live).
     return this.tableRows.filter({ hasText: new RegExp(pattern, 'i') });
   }
 
@@ -231,7 +243,7 @@ export class RolesPermissionsPage extends BasePage {
     await expect(this.permissionToggleButton(row, role)).toHaveAttribute('aria-pressed', String(granted));
   }
 
-  // ----- Save Changes -----
+  // ----- Save Changes - never clicked by this suite, only its dirty/clean state is asserted -----
 
   async assertSaveChangesDisabled(): Promise<void> {
     await expect(this.saveChangesButton).toBeDisabled();
@@ -249,7 +261,8 @@ export class RolesPermissionsPage extends BasePage {
   }
 
   /** The most recently shown toast's text (e.g. "Permissions saved. Users see changes on their
-   * next page load."). */
+   * next page load.") - same toast component/region used elsewhere in the app (e.g.
+   * ConfigurationPage.getLatestToastText()). */
   async getLatestToastText(): Promise<string> {
     const toasts = this.toastRegion.locator('> div');
     await expect(toasts.last()).toBeVisible();

@@ -2,8 +2,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { BasePage } from './base.page';
 
 /** Escapes regex metacharacters so an arbitrary (often dynamically-discovered) name — e.g. a
- * data type whose name happens to contain parentheses — can be matched as a literal, exact
- * string via RegExp. */
+ * "QA Automation Type 1784272135705 (Updated)" data type, whose parentheses would otherwise be
+ * read as a regex group — can be matched as a literal, exact string via RegExp. */
 function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -22,14 +22,13 @@ export class VendorConfigPage extends BasePage {
   private readonly vendorConfigDescription: Locator;
   private readonly slaInfoBanner: Locator;
   private readonly addVendorButton: Locator;
-  private readonly vendorTableHeaderRow: Locator;
-  private readonly vendorTableHeaderCells: Locator;
-  private readonly vendorTableBody: Locator;
   private readonly vendorTableRows: Locator;
   private readonly vendorNameCells: Locator;
   private readonly vendorEmailCells: Locator;
   private readonly vendorSearchInput: Locator;
   private readonly vendorCountLabel: Locator;
+  private readonly vendorTableHeaderRow: Locator;
+  private readonly vendorTableHeaderCells: Locator;
 
   constructor(page: Page) {
     super(page);
@@ -40,15 +39,14 @@ export class VendorConfigPage extends BasePage {
     this.vendorConfigDescription = this.vendorConfigHeading.locator('xpath=following-sibling::p[1]');
     this.slaInfoBanner = page.getByText('SLA threshold drives monitoring', { exact: false });
     this.addVendorButton = page.getByRole('button', { name: /Add vendor/i });
-    this.vendorTableHeaderRow = page.locator('table thead tr');
-    this.vendorTableHeaderCells = this.vendorTableHeaderRow.locator('th');
-    this.vendorTableBody = page.locator('table tbody');
-    this.vendorTableRows = this.vendorTableBody.locator('tr');
+    this.vendorTableRows = page.locator('table tbody tr');
     this.vendorNameCells = this.vendorTableRows.locator('.font-semibold.text-primary.truncate');
     this.vendorEmailCells = this.vendorTableRows.locator('.text-muted.truncate.font-mono');
     this.vendorSearchInput = page.getByPlaceholder(/Search vendors by name/);
     // Reads either "293 vendors" (no filter) or "1 of 293 vendors" (filtered).
     this.vendorCountLabel = page.getByText(/^\d+( of \d+)? vendors?$/);
+    this.vendorTableHeaderRow = page.locator('table thead tr');
+    this.vendorTableHeaderCells = this.vendorTableHeaderRow.locator('th');
   }
 
   /**
@@ -103,6 +101,12 @@ export class VendorConfigPage extends BasePage {
   async assertVendorTableColumnHeaders(expectedColumns: string[]): Promise<void> {
     const actualColumns = await this.getVendorTableColumnHeaders();
     expect(actualColumns).toEqual(expectedColumns);
+  }
+
+  /** Whether the app's own "no results" message (confirmed live: "No vendors match your
+   * filters") is currently displayed - used for an invalid/non-matching search term. */
+  async hasNoVendorsMatchMessage(): Promise<boolean> {
+    return (await this.page.getByText('No vendors match your filters', { exact: false }).count()) > 0;
   }
 
   // ----- Vendor table rows & search -----
@@ -235,7 +239,8 @@ export class VendorConfigPage extends BasePage {
 
   /** List-type filter (e.g. Delivery, Cadence, Audience, Contract, Integration): selects an option
    * by its exact visible text in the already-open popover, then waits for the popover's own
-   * close transition to finish (it auto-closes on a real selection). */
+   * close transition to finish (it auto-closes on a real selection) so callers reading the
+   * filtered table afterward are never racing that animation. */
   async selectVendorFilterOption(value: string): Promise<void> {
     await this.click(this.vendorFilterPopover().getByRole('button', { name: value, exact: true }));
     await expect(this.vendorFilterPopover()).toBeHidden();
@@ -281,8 +286,43 @@ export class VendorConfigPage extends BasePage {
     return texts.map((text) => text.trim());
   }
 
+  /** Scrolls the vendor table's own horizontally-scrolling container (a wrapping <div>, not the
+   * page) all the way to the right, so trailing columns (Data Types, Integration, Latest
+   * Comments) and the row-level Edit action become visible. */
+  async scrollVendorTableFullyRight(): Promise<void> {
+    await this.page.locator('table').locator('xpath=..').evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+  }
+
+  /** Scrolls the vendor table's own horizontally-scrolling container all the way back to the
+   * left, so the leading columns (Vendor, Delivery) are visible again. */
+  async scrollVendorTableFullyLeft(): Promise<void> {
+    await this.page.locator('table').locator('xpath=..').evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+  }
+
+  /** Verifies a column header (e.g. "Data Types", "Integration", "Latest Comments") is visible —
+   * used after scrolling the table horizontally. A plain substring match (not an exact anchor) is
+   * used deliberately: the header cell's real text includes a trailing sort-icon glyph (e.g.
+   * "Integration⇅"), which an exact `^...$` match would otherwise never satisfy. */
   async assertColumnHeaderVisible(headerName: string): Promise<void> {
     await expect(this.vendorTableHeaderCells.filter({ hasText: headerName })).toBeVisible();
+  }
+
+  async assertFirstRowEditButtonVisible(): Promise<void> {
+    await expect(this.vendorTableRows.first().locator('button', { hasText: 'Edit' })).toBeVisible();
+  }
+
+  /** Verifies every currently-rendered row's Edit button is enabled. */
+  async assertEveryRowEditButtonEnabled(): Promise<void> {
+    const editButtons = this.vendorTableRows.locator('button', { hasText: 'Edit' });
+    const count = await editButtons.count();
+    expect(count, 'No Edit buttons found in the vendor table').toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      await expect(editButtons.nth(i)).toBeEnabled();
+    }
   }
 
   // ----- Add Vendor -----
@@ -313,7 +353,8 @@ export class VendorConfigPage extends BasePage {
     await expect(this.modal.locator('label', { hasText: labelText }).locator('input[type="checkbox"]')).toBeVisible();
   }
 
-  /** Verifies the modal's footer Cancel and submit buttons are both visible, without clicking either. */
+  /** Verifies the modal's footer Cancel and submit buttons (e.g. "Add vendor" or "Save config")
+   * are both visible, without clicking either. */
   async assertModalFooterButtonsVisible(submitButtonName: string): Promise<void> {
     await expect(this.modal.locator('button', { hasText: 'Cancel' }).first()).toBeVisible();
     await expect(this.modal.getByRole('button', { name: submitButtonName, exact: true })).toBeVisible();
@@ -363,6 +404,8 @@ export class VendorConfigPage extends BasePage {
     await this.modal.locator('select').first().selectOption({ label });
   }
 
+  /** Verifies the "Vendor type" native <select> is visible - a structurally distinct field from
+   * the other label+button dropdowns on this form. */
   async assertVendorTypeFieldVisible(): Promise<void> {
     await expect(this.modal.locator('select').first()).toBeVisible();
   }
@@ -375,7 +418,8 @@ export class VendorConfigPage extends BasePage {
     return this.modal.locator(`xpath=.//label[.//span[normalize-space()='${labelText}']]//button`).first();
   }
 
-  /** Verifies a labeled field is visible in the currently-open Add/Edit Vendor modal. */
+  /** Verifies a labeled field (Integration status, Cadence/Target list cadence, DTC/HCP, Delivery
+   * method, Brand, Indication) is visible in the currently-open Add/Edit Vendor modal. */
   async assertFieldVisible(labelText: string): Promise<void> {
     await expect(this.fieldTriggerButton(labelText)).toBeVisible();
   }
@@ -390,6 +434,7 @@ export class VendorConfigPage extends BasePage {
   /** Re-clicking the same trigger toggles its own popover shut. */
   async closeFieldDropdown(labelText: string): Promise<void> {
     await this.click(this.fieldTriggerButton(labelText));
+    await expect(this.page.locator('li[role="option"]').first()).toBeHidden();
   }
 
   async getFieldDropdownOptionTexts(): Promise<string[]> {
@@ -442,6 +487,8 @@ export class VendorConfigPage extends BasePage {
     return this.modal.getByPlaceholder('Add a comment…').inputValue();
   }
 
+  // ----- Data types toggle chips (Add/Edit Vendor) -----
+
   /** The "Data types" field's own <label> — scopes chip lookups so they can't collide with any
    * other same-named button elsewhere in the modal. */
   private dataTypesFieldContainer(): Locator {
@@ -449,8 +496,9 @@ export class VendorConfigPage extends BasePage {
   }
 
   /** A "Data types" toggle pill (e.g. "HLD") in the open Add/Edit Vendor modal. These render as
-   * toggle buttons, not a dropdown-with-list like the other fields on this form, so a plain
-   * hasText locator is used instead of `getByRole('button', { name })`. */
+   * toggle buttons, not a dropdown-with-list like the other fields on this form - and, confirmed
+   * directly against the app, `getByRole('button', { name })` does not match them at all (returns
+   * 0 even for an exact, visible `<button>HLD</button>`), so a plain hasText locator is used instead. */
   private dataTypeChip(name: string): Locator {
     return this.dataTypesFieldContainer().locator('button', { hasText: new RegExp(`^${escapeForRegExp(name)}$`) });
   }
@@ -468,5 +516,51 @@ export class VendorConfigPage extends BasePage {
 
   async toggleDataTypeChip(name: string): Promise<void> {
     await this.click(this.dataTypeChip(name));
+  }
+
+  // ----- Contracted feeds: Brand -> Indication (Edit Vendor) -----
+
+  private contractedFeedsBrandTrigger(): Locator {
+    return this.modal.locator('label', { hasText: 'Contracted feeds' }).locator('div.relative').first().locator('button');
+  }
+
+  async openContractedFeedsBrandDropdown(): Promise<void> {
+    await this.click(this.contractedFeedsBrandTrigger());
+    await expect(this.page.locator('li[role="option"]').first()).toBeVisible();
+  }
+
+  /** Selects an option, then waits for the popover's own close transition to finish, same
+   * reasoning as {@link selectFieldDropdownOption}. */
+  async selectContractedFeedsBrand(name: string): Promise<void> {
+    await this.click(this.page.locator('li[role="option"]', { hasText: name }).first());
+    await expect(this.page.locator('li[role="option"]')).toHaveCount(0);
+  }
+
+  async getContractedFeedsBrandButtonText(): Promise<string> {
+    return ((await this.contractedFeedsBrandTrigger().textContent()) ?? '').trim();
+  }
+
+  // ----- Vendor POC emails (Edit Vendor) -----
+
+  private vendorPocEmailsField(): Locator {
+    return this.modal.locator(`xpath=.//label[.//span[normalize-space()='Vendor POC emails']]`);
+  }
+
+  async getVendorPocEmails(): Promise<string[]> {
+    const removeButtons = this.vendorPocEmailsField().locator('button[aria-label^="Remove "]');
+    const labels = await removeButtons.evaluateAll((btns) =>
+      btns.map((b) => (b.getAttribute('aria-label') ?? '').replace(/^Remove /, '')),
+    );
+    return labels.filter((label) => label.length > 0);
+  }
+
+  // ----- Global search highlight -----
+
+  async highlightVendorSearchInput(): Promise<void> {
+    await this.highlight(this.vendorSearchInput);
+  }
+
+  async clearVendorSearchInputHighlight(): Promise<void> {
+    await this.clearHighlight(this.vendorSearchInput);
   }
 }

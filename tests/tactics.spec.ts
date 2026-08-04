@@ -743,22 +743,16 @@ function registerTacticsSuite(persona: Persona): void {
 registerTacticsSuite({ label: null, username: USERNAME, password: PASSWORD });
 
 // ================= Tactics – Operation User Verification =================
-//
-// Kept only in this file, not in .env - this role isn't one of the credentials the rest of the
-// suite is configured to run as, so its login is scoped to this describe block alone.
-const OPERATION_USERNAME = 'testoperation@gmail.com';
-const OPERATION_PASSWORD = 'test1234';
+const OPERATION_USERNAME = process.env.OPERATION_USERNAME ?? '';
+const OPERATION_PASSWORD = process.env.OPERATION_PASSWORD ?? '';
 
 test.describe('Operation User Verification', () => {
   registerTacticsSuite({ label: 'Operation User', username: OPERATION_USERNAME, password: OPERATION_PASSWORD });
 });
 
 // ================= Tactics – Business User Verification =================
-//
-// Kept only in this file, not in .env - this role isn't one of the credentials the rest of the
-// suite is configured to run as, so its login is scoped to this describe block alone.
-const BUSINESS_USERNAME = 'testbusiness@gmail.com';
-const BUSINESS_PASSWORD = 'test123';
+const BUSINESS_USERNAME = process.env.BUSINESS_USERNAME ?? '';
+const BUSINESS_PASSWORD = process.env.BUSINESS_PASSWORD ?? '';
 
 test.describe('Business User Verification', () => {
   registerTacticsSuite({ label: 'Business User', username: BUSINESS_USERNAME, password: BUSINESS_PASSWORD });
