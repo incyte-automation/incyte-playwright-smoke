@@ -1,21 +1,19 @@
 version: "3.9"
 
 services:
-
   playwright:
     build:
       context: .
 
     image: playwright-tests
-
     container_name: playwright-container
 
     env_file:
       - .env
 
-    shm_size: "1gb"
-
     working_dir: /app
+
+    shm_size: "1gb"
 
     user: "1000:1000"
 

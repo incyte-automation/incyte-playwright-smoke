@@ -8,6 +8,10 @@ export class BasePage {
   // authenticated page, so it lives here instead of on any one page object.
   protected readonly darkModeToggle: Locator;
 
+  // Header notifications bell — gated by the "Notifications Bell (header)" row in Roles &
+  // Permissions, so it can disappear entirely for a role that permission is revoked for.
+  private readonly notificationsButton: Locator;
+
   // Header account menu (avatar) and its "Log out" entry — also part of the app shell.
   private readonly accountMenuButton: Locator;
   private readonly logoutButton: Locator;
@@ -26,6 +30,7 @@ export class BasePage {
 
   constructor(protected readonly page: Page) {
     this.darkModeToggle = page.getByRole('button', { name: 'Toggle theme' });
+    this.notificationsButton = page.getByRole('button', { name: 'Notifications' });
     this.accountMenuButton = page.getByRole('button', { name: 'Account menu' });
     this.logoutButton = page.getByRole('button', { name: 'Log out', exact: true });
     this.sidebarNav = page.locator('nav').first();
@@ -94,6 +99,19 @@ export class BasePage {
       await expect(html).toHaveClass(/dark/);
       await expect(this.darkModeToggle).toHaveAttribute('title', 'Switch to light mode');
     }
+  }
+
+  // ----- Header: notifications bell -----
+
+  async assertNotificationsBellVisible(): Promise<void> {
+    await expect(this.notificationsButton).toBeVisible();
+  }
+
+  /** Confirms the bell is gone from the header entirely - not merely obscured - since revoking
+   * the "Notifications Bell (header)" permission removes it from the DOM rather than just
+   * hiding it visually. */
+  async assertNotificationsBellHidden(): Promise<void> {
+    await expect(this.notificationsButton).toBeHidden();
   }
 
   // ----- Header: account menu / logout -----

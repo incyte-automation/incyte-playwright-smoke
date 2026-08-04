@@ -509,27 +509,39 @@ function renderSummaryRow(entry: ReportEntry): string {
     </tr>`;
 }
 
-<<<<<<< HEAD
 function renderFailureReason(reason: string): string {
   return `
     <div class="panel failure-reason-panel">
-      <div class="failure-reason-heading"><span class="highlight-icon">✗</span> Test Failed</div>
+      <div class="failure-reason-heading">
+        <span class="highlight-icon">✗</span> Test Failed
+      </div>
       <p class="failure-reason-text">${escapeHtml(reason)}</p>
-=======
+    </div>`;
+}
+
 /**
  * The "why this failed" callout shown above a failed/timed-out test's own narrative - the plain-
  * language reason(s) extracted from whatever actually threw, so a reader never has to open the
  * trace just to learn a search found no matches or an element never appeared.
  */
 function renderReasonPanel(entry: ReportEntry): string {
-  if (entry.status === 'passed' || entry.payload.failureReasons.length === 0) return '';
-  const items = entry.payload.failureReasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('');
-  const label = entry.status === 'timedOut' ? 'Why this timed out' : 'Why this failed';
+  if (entry.status === 'passed' || entry.payload.failureReasons.length === 0) {
+    return '';
+  }
+
+  const items = entry.payload.failureReasons
+    .map((reason) => `<li>${escapeHtml(reason)}</li>`)
+    .join('');
+
+  const label =
+    entry.status === 'timedOut'
+      ? 'Why this timed out'
+      : 'Why this failed';
+
   return `
     <div class="reason-panel">
       <div class="reason-panel-label">${escapeHtml(label)}</div>
       <ul>${items}</ul>
->>>>>>> main
     </div>`;
 }
 
