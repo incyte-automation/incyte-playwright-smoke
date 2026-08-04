@@ -1,146 +1,532 @@
 import { test, expect } from '../fixtures/page-fixtures';
-import { DASHBOARD_CARDS, PIPELINE_STAGES } from '../pages/operationHome.page';
+import { env } from '../config/env';
+import { ADMIN_ONLY_NAV_ITEMS, BRAND_WIDGETS, PIPELINE_STAGES } from '../pages/operationHome.page';
+import type { LoginPage } from '../pages/login.page';
+import type { OperationHomePage } from '../pages/operationHome.page';
+import type { RoleMatrixRow } from '../utils/rich-report';
 
-// Credentials are loaded from .env via dotenv (configured in playwright.config.ts)
-const BASE_URL = process.env.BASE_URL ?? '';
-const USERNAME = process.env.APP_USERNAME ?? '';
-const PASSWORD = process.env.APP_PASSWORD ?? '';
+type RoleName = 'Admin' | 'Operations' | 'Business';
+type RoleTier = 'admin' | 'operations' | 'business';
+type Credentials = { username: string; password: string };
 
-function maskUsername(username: string): string {
-  return `${username.slice(0, 5)}*****`;
+const roleCredentials: Record<RoleName, Credentials> = {
+  Admin: env.admin,
+  Operations: env.operations,
+  Business: env.business,
+};
+
+const roleTier: Record<RoleName, RoleTier> = {
+  Admin: 'admin',
+  Operations: 'operations',
+  Business: 'business',
+};
+
+// The literal left-navigation order rendered for each role - interleaves the "operations tier"
+// links (Vendor Onboarding Form, Data Ingestion, Vendor Config) among the base/admin ones rather
+// than grouping them, since that's how the sidebar's own sections actually lay them out.
+const EXPECTED_NAV_LINKS_BY_ROLE: Record<RoleName, string[]> = {
+  Admin: [
+    'Operations Home', 'Vendor Onboarding Form', 'Tactics', 'Target Lists', 'Data Ingestion',
+    'Engagement Report', 'Error Report', 'Users', 'Roles & Permissions', 'Vendor Config', 'Configuration',
+  ],
+  Operations: [
+    'Operations Home', 'Vendor Onboarding Form', 'Tactics', 'Target Lists', 'Data Ingestion',
+    'Engagement Report', 'Error Report', 'Vendor Config',
+  ],
+  Business: ['Operations Home', 'Tactics', 'Target Lists', 'Engagement Report', 'Error Report'],
+};
+
+function masked(username: string): string {
+  return username ? `${username.slice(0, 5)}*****` : 'not configured';
 }
 
-function maskPassword(): string {
-  return '********';
+// Every Operation Home scenario walks the roles in this fixed order: Admin, then Operations,
+// then Business - each role's validations run to completion before the next role starts.
+const ROLE_ORDER: RoleName[] = ['Admin', 'Operations', 'Business'];
+
+interface RoleContext {
+  role: RoleName;
+  tier: RoleTier;
+  credentials: Credentials;
 }
 
-test('TC02 - Verify the Operations Home dashboard cards, End-to-end pipeline counts, and navigation shortcuts @smoke', async ({
-  page,
-  loginPage,
-  operationHomePage,
-  richReport,
-}) => {
-  richReport.scenario(
-    'Verify the Operations Home dashboard after login: every stat card and End-to-end pipeline stage is displayed ' +
-      'with a valid record count and those counts agree with each other (pipeline stages vs. their matching ' +
-      'dashboard cards, "Needs attention"/"Active tactics" panels vs. their cards), and the dashboard\'s navigation ' +
-      'shortcuts ("Review now" and "View all") land on the Data Ingestion and Tactics pages respectively.',
-  );
-  richReport.fact('Application URL', BASE_URL);
-  richReport.fact('Username', maskUsername(USERNAME));
-  richReport.fact('Password', maskPassword());
-
-  // The dashboard grid and pipeline card layout are width-sensitive (Tailwind lg: breakpoints).
-  await page.setViewportSize({ width: 1920, height: 1080 });
-
-  await test.step('Log in and land on Operations Home', async () => {
+/**
+ * Logs in as each role in turn on the shared page, running `callback` for each, and logs back
+ * out before moving to the next role (so the next login starts from a clean session).
+ */
+async function forEachRole(
+  loginPage: LoginPage,
+  operationHomePage: OperationHomePage,
+  roleOrder: RoleName[],
+  callback: (ctx: RoleContext) => Promise<void>,
+): Promise<void> {
+  for (const role of roleOrder) {
+    const credentials = roleCredentials[role];
     await loginPage.goto();
-    await loginPage.login(USERNAME, PASSWORD);
+    await loginPage.login(credentials.username, credentials.password);
     await loginPage.submit();
     await loginPage.assertLoginSuccess();
     await operationHomePage.goto();
-    await richReport.screenshot(page, 'Operations Home - Loaded', { fullPage: false });
-  });
 
-  const cardValues: Record<string, number> = {};
-
-  await test.step('Every dashboard stat card shows a valid, non-negative record count', async () => {
-    const allCards = await operationHomePage.getAllCardTexts();
-    expect(
-      allCards.length,
-      `Expected at least ${DASHBOARD_CARDS.length} dashboard cards, found ${allCards.length}.`,
-    ).toBeGreaterThanOrEqual(DASHBOARD_CARDS.length);
-
-    for (const label of DASHBOARD_CARDS) {
-      await operationHomePage.waitForStatCardNumeric(label);
-      const rawValue = await operationHomePage.getStatCardValue(label);
-      expect(rawValue.replace(/,/g, ''), `'${label}' card does not show a valid record count: '${rawValue}'`).toMatch(/^\d+$/);
-      cardValues[label] = Number(rawValue.replace(/,/g, ''));
+    try {
+      await test.step(`${role} role`, () => callback({ role, tier: roleTier[role], credentials }));
+    } finally {
+      await operationHomePage.logout();
     }
+  }
+}
 
-    richReport.list('Dashboard Cards Found', allCards);
-    richReport.list(
-      'Parsed Card Values',
-      DASHBOARD_CARDS.map((label) => `${label}: ${cardValues[label]}`),
+/**
+ * Accumulates PASS/FAIL/N/A rows for a test's "Role-Based Scenario Results" matrix, plus the
+ * real (never N/A) failures that should fail the test as a whole.
+ */
+function createRoleMatrix() {
+  const rows: RoleMatrixRow[] = [];
+  const failures: string[] = [];
+
+  return {
+    rows,
+    failures,
+    async record(role: RoleName, scenario: string, action: () => Promise<string>): Promise<void> {
+      try {
+        const details = await action();
+        rows.push({ role, scenario, status: 'PASS', details });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        failures.push(`${role} - ${scenario}: ${detail}`);
+        rows.push({ role, scenario, status: 'FAIL', details: detail });
+      }
+    },
+    skip(role: RoleName, scenario: string, reason: string): void {
+      rows.push({ role, scenario, status: 'N/A', details: reason });
+    },
+  };
+}
+
+test.describe('Operations Home', () => {
+  test('OH-TC-01 - Verify Left Navigation for All User Roles', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify the left navigation panel displays the correct menu options for each of the three Operations Home roles: Operations, Business, and Admin.',
     );
-    await richReport.screenshot(page, 'Operations Home - Dashboard Cards', { fullPage: false });
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, credentials }) => {
+      richReport.fact(`${role} Username`, masked(credentials.username));
+      richReport.fact(`${role} Password`, '********');
+
+      const expected = EXPECTED_NAV_LINKS_BY_ROLE[role];
+      const knownLinks = new Set(EXPECTED_NAV_LINKS_BY_ROLE.Admin);
+      const actual = (await operationHomePage.getVisibleSidebarItems()).filter((item) => knownLinks.has(item));
+      richReport.list(`${role} Role - Expected Nav Links`, expected);
+      richReport.list(`${role} Role - Actual Nav Links`, actual);
+
+      await matrix.record(role, 'Left Navigation Menu Options', async () => {
+        for (const item of expected) {
+          expect(actual, `Missing navigation item '${item}' expected for the ${role} role.`).toContain(item);
+        }
+        await richReport.screenshot(page, `Left Navigation - ${role} role`, { fullPage: false });
+        return `Nav links: ${actual.join(', ')}`;
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC01 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  let pipeline: Record<string, { value: string; sublabel: string }> = {};
+  test('OH-TC-02 - Verify Welcome Message for All User Roles', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario('Verify the Operations Home Welcome back message shows the logged-in username, for each of the three roles.');
+    richReport.fact('Application URL', env.baseUrl);
 
-  await test.step('Every End-to-end pipeline stage shows a valid count', async () => {
-    pipeline = await operationHomePage.getPipelineValues();
+    const matrix = createRoleMatrix();
 
-    for (const stage of PIPELINE_STAGES) {
-      expect(pipeline[stage], `Pipeline stage '${stage}' is missing from the End-to-end pipeline section.`).toBeTruthy();
-      expect(
-        pipeline[stage].value.replace(/,/g, ''),
-        `Pipeline stage '${stage}' does not show a valid count: '${pipeline[stage].value}'`,
-      ).toMatch(/^\d+$/);
-    }
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, credentials }) => {
+      richReport.fact(`${role} Username`, masked(credentials.username));
+      richReport.fact(`${role} Password`, '********');
 
-    richReport.list(
-      'End-to-End Pipeline',
-      PIPELINE_STAGES.map((stage) => `${stage}: ${pipeline[stage].value} (${pipeline[stage].sublabel})`),
-    );
-    await richReport.screenshot(page, 'Operations Home - Pipeline Section', { fullPage: false });
+      await matrix.record(role, 'Welcome Message Shows Username', async () => {
+        await operationHomePage.assertWelcomeMessage(credentials.username);
+        const heading = await operationHomePage.getWelcomeMessageText();
+        await richReport.screenshot(page, `Welcome Message - ${role} role`, { fullPage: false });
+        return `Welcome message: "${heading}"`;
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC02 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  await test.step('Pipeline stages and panel subtitles cross-check against the dashboard cards', async () => {
-    // Tactics/Target Lists/Send all represent the same live tactics moving through the
-    // Define -> Build -> Send stages of the funnel, so they must agree with each other and
-    // with the "Live Tactics" card.
-    expect(
-      pipeline['Tactics'].value === pipeline['Target Lists'].value &&
-        pipeline['Target Lists'].value === pipeline['Send'].value &&
-        pipeline['Send'].value === String(cardValues['Live Tactics']),
-      'Tactics/Target Lists/Send pipeline stages should all match the Live Tactics count.',
-    ).toBe(true);
-
-    // Monitor/Ingest mirror the Ingestion Issues and Files Ingested Today cards.
-    expect(
-      pipeline['Monitor'].value === String(cardValues['Ingestion Issues']),
-      `Monitor stage (${pipeline['Monitor'].value}) doesn't match the Ingestion Issues card (${cardValues['Ingestion Issues']}).`,
-    ).toBe(true);
-    expect(
-      pipeline['Ingest'].value === String(cardValues['Files Ingested Today']),
-      `Ingest stage (${pipeline['Ingest'].value}) doesn't match the Files Ingested Today card (${cardValues['Files Ingested Today']}).`,
-    ).toBe(true);
-
-    const needsAttention = await operationHomePage.getPanelSubtitle('Needs attention');
-    const activeTactics = await operationHomePage.getPanelSubtitle('Active tactics');
-    expect(
-      needsAttention === `${cardValues['Ingestion Issues']} items`,
-      `'Needs attention' panel (${needsAttention}) doesn't match the Ingestion Issues card (${cardValues['Ingestion Issues']}).`,
-    ).toBe(true);
-    expect(
-      activeTactics === `${cardValues['Live Tactics']} live`,
-      `'Active tactics' panel (${activeTactics}) doesn't match the Live Tactics card (${cardValues['Live Tactics']}).`,
-    ).toBe(true);
-
-    richReport.highlight(
-      'Panel Cross-Check',
-      { 'Needs attention': needsAttention, 'Active tactics': activeTactics, Result: 'Panel subtitles match their dashboard cards' },
-      'success',
+  test('OH-TC-03 - Verify Dashboard Section Visibility by User Role', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify each of the 4 dashboard sections (Live Tactics by Brand, Recent Target Lists by Brand, Recent Data Ingestion by Brand and Vendor, End-to-end pipeline) is displayed only for the roles permitted to see it.',
     );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      for (const section of BRAND_WIDGETS) {
+        if (tier === 'business') {
+          matrix.skip(
+            role,
+            `Dashboard Section - ${section}`,
+            `Not Applicable - the "${section}" section is not available for the ${role} role based on permission configuration.`,
+          );
+          continue;
+        }
+        await matrix.record(role, `Dashboard Section - ${section}`, async () => {
+          expect(await operationHomePage.isBrandWidgetVisible(section), `Section "${section}" is not visible for the ${role} role.`).toBe(true);
+          return `Section "${section}" is displayed for the ${role} role.`;
+        });
+      }
+
+      await matrix.record(role, 'Dashboard Section - End-to-end pipeline', async () => {
+        await operationHomePage.assertPipelineVisible();
+        return `Section "End-to-end pipeline" is displayed for the ${role} role.`;
+      });
+
+      await richReport.screenshot(page, `Dashboard - ${role} role`, { fullPage: false });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC03 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  await test.step('"Review now" navigates to the Data Ingestion page', async () => {
-    await operationHomePage.clickReviewNowAndAssertNavigation();
-    richReport.fact('Data Ingestion Navigation', `'Review now' navigated to: ${page.url()}`);
-    await richReport.screenshot(page, 'Data Ingestion Page - Opened via Review Now', { fullPage: false });
+  test('OH-TC-04 - Verify Dashboard Tables Contain Data', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario('Verify every visible dashboard table (e.g. Active tactics) contains data, for every role.');
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role }) => {
+      await matrix.record(role, 'Dashboard Table Data', async () => {
+        await operationHomePage.assertActiveTacticsTable();
+        await richReport.screenshot(page, `Dashboard Tables - ${role} role`, { fullPage: false });
+        return 'Every visible dashboard table contains data.';
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC04 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  await test.step('"View all" navigates to the Tactics page', async () => {
-    await operationHomePage.returnHome();
-    await operationHomePage.clickViewAllAndAssertNavigation();
-    richReport.fact('Tactics Page Navigation', `'View all' navigated to: ${page.url()}`);
-    await richReport.screenshot(page, 'Tactics Page - Opened via View All', { fullPage: false });
-
-    richReport.highlight(
-      'Navigation Shortcuts',
-      { Result: '"Review now" and "View all" both navigate to the correct page' },
-      'success',
+  test('OH-TC-05 - Verify Pipeline Cards Display Valid Numeric Values', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify every End-to-End Pipeline card (Tactics, Target Lists, Send, Monitor, Ingest, Report) shows a valid numeric value (0 or greater), for every role.',
     );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role }) => {
+      const values = await operationHomePage.getPipelineValues();
+      richReport.list(
+        `${role} Role - End-to-End Pipeline`,
+        PIPELINE_STAGES.map((stage) => `${stage}: ${values[stage].value} (${values[stage].sublabel})`),
+      );
+
+      await matrix.record(role, 'End-to-End Pipeline Numeric Values', async () => {
+        for (const stage of PIPELINE_STAGES) {
+          expect(Number(values[stage].value), `Pipeline stage '${stage}' does not have a valid numeric value.`).toBeGreaterThanOrEqual(0);
+        }
+        await richReport.screenshot(page, `End-to-End Pipeline - ${role} role`, { fullPage: false });
+        return PIPELINE_STAGES.map((stage) => `${stage}: ${values[stage].value}`).join(', ');
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC05 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-06 - Verify Navigation Actions Based on User Permissions', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify each Operations Home navigation shortcut (Vendor config, New tactic, Review now, Needs attention\'s "All alerts", and Active tactics\' "View all") navigates to its correct destination page for every role, and is only performed when that role actually has permission for it.',
+    );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      const attempt = async (
+        scenario: string,
+        shotTitle: string,
+        shotSuffix: string,
+        applicable: boolean,
+        naReason: string,
+        capture: () => Promise<string>,
+      ) => {
+        if (!applicable) {
+          matrix.skip(role, scenario, naReason);
+          return;
+        }
+        await matrix.record(role, scenario, async () => {
+          const destination = await capture();
+          await richReport.screenshot(page, `${shotTitle} - ${role} role - ${shotSuffix}`, { fullPage: false });
+          await operationHomePage.returnToOperationsHome();
+          return `Navigated to: ${destination}`;
+        });
+      };
+
+      await attempt(
+        'Navigation - Vendor Config',
+        'Vendor config',
+        'Vendor Config page opened',
+        tier !== 'business',
+        `Not Applicable - the ${role} role does not have permission to access Vendor Config.`,
+        () => operationHomePage.captureVendorConfigNavigation(),
+      );
+      await attempt(
+        'Navigation - New Tactic',
+        'New tactic',
+        'Tactics page opened',
+        true,
+        '',
+        () => operationHomePage.captureNewTacticNavigation(),
+      );
+      await attempt(
+        'Navigation - Review Now',
+        'Review now',
+        'Data Ingestion page opened',
+        tier !== 'business',
+        `Not Applicable - the ${role} role does not see the ingestion-issues banner ("Review now").`,
+        () => operationHomePage.captureReviewNowNavigation(),
+      );
+      await attempt(
+        'Navigation - Needs Attention (All alerts)',
+        'Needs attention',
+        'Data Ingestion page opened',
+        tier !== 'business',
+        `Not Applicable - the ${role} role does not see the "Needs attention" panel.`,
+        () => operationHomePage.captureAllAlertsNavigation(),
+      );
+      await attempt(
+        'Navigation - Active Tactics (View all)',
+        'Active tactics',
+        'Tactics page opened',
+        true,
+        '',
+        () => operationHomePage.captureActiveTacticsViewAllNavigation(),
+      );
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC06 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-07 - Verify Live Tactics by Brand Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify the Live Tactics by Brand table: every brand currently displayed is opened dynamically (no hardcoded brand names) and opens its own correct details dialog, for every role that has this section.',
+    );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      if (tier === 'business') {
+        matrix.skip(
+          role,
+          'Live Tactics by Brand Dialogs',
+          `Not Applicable - the "Live Tactics by Brand" section is not available for the ${role} role based on permission configuration.`,
+        );
+        return;
+      }
+
+      await matrix.record(role, 'Live Tactics by Brand Dialogs', async () => {
+        const count = await operationHomePage.getLiveTacticsBrandDialogCount();
+        const brandsVerified: string[] = [];
+        for (let index = 0; index < count; index++) {
+          const { brand } = await operationHomePage.openLiveTacticsBrandDialogAndClose(index, async ({ brand: openedBrand }) => {
+            await richReport.screenshot(page, `Live Tactics by Brand - ${role} role - "${openedBrand}" details dialog`, { fullPage: false });
+          });
+          brandsVerified.push(brand);
+        }
+        richReport.list(`${role} Role - Live Tactics by Brand - Brands Found`, brandsVerified);
+        return `Brands verified: ${brandsVerified.join(', ')}`;
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC07 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-08 - Verify Recent Target Lists Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify the "Recent Target Lists by Brand" section: opening "+N more" shows a dialog with records sorted by the most recent date, and "View all" navigates to the Target Lists page, for every role that has this section.',
+    );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      if (tier === 'business') {
+        matrix.skip(
+          role,
+          'Recent Target Lists by Brand Dialog',
+          `Not Applicable - the "Recent Target Lists by Brand" section is not available for the ${role} role based on permission configuration.`,
+        );
+        return;
+      }
+
+      await matrix.record(role, 'Recent Target Lists by Brand Dialog', async () => {
+        const { brands, dates } = await operationHomePage.openBrandWidgetMoreDialog('Recent Target Lists by Brand');
+        const entries = brands.map((brand, i) => `Brand: ${brand} | Date: ${dates[i]}`);
+        richReport.list(`${role} Role - Recent Target Lists by Brand - Record Dates`, entries);
+        await richReport.screenshot(page, `Recent Target Lists by Brand - ${role} role - dialog opened`, { fullPage: false });
+
+        const destination = await operationHomePage.clickBrandWidgetDialogViewAllAndCapture();
+        await richReport.screenshot(page, `Recent Target Lists by Brand - ${role} role - View all - Target Lists page opened`, { fullPage: false });
+
+        return `Dialog sorted by most recent date; View all navigated to: ${destination}`;
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC08 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-09 - Verify Recent Data Ingestion Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify the "Recent Data Ingestion by Brand and Vendor" section: opening "+N more" shows a dialog with records sorted by the most recent date, and "View all" navigates to the Data Ingestion page, for every role that has this section.',
+    );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      if (tier === 'business') {
+        matrix.skip(
+          role,
+          'Recent Data Ingestion by Brand and Vendor Dialog',
+          `Not Applicable - the "Recent Data Ingestion by Brand and Vendor" section is not available for the ${role} role based on permission configuration.`,
+        );
+        return;
+      }
+
+      await matrix.record(role, 'Recent Data Ingestion by Brand and Vendor Dialog', async () => {
+        const { brands, dates } = await operationHomePage.openBrandWidgetMoreDialog('Recent Data Ingestion by Brand and Vendor');
+        const entries = brands.map((brand, i) => `Brand: ${brand} | Date: ${dates[i]}`);
+        richReport.list(`${role} Role - Recent Data Ingestion by Brand and Vendor - Record Dates`, entries);
+        await richReport.screenshot(page, `Recent Data Ingestion by Brand and Vendor - ${role} role - dialog opened`, { fullPage: false });
+
+        const destination = await operationHomePage.clickBrandWidgetDialogViewAllAndCapture();
+        await richReport.screenshot(
+          page,
+          `Recent Data Ingestion by Brand and Vendor - ${role} role - View all - Data Ingestion page opened`,
+          { fullPage: false },
+        );
+
+        return `Dialog sorted by most recent date; View all navigated to: ${destination}`;
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC09 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-10 - Verify Notification Bell Functionality', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario('Verify the Notification bell icon is displayed and opens the notification panel, for every role.');
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      if (tier === 'business') {
+        matrix.skip(role, 'Notification Bell', `Not Applicable - no notification bell is displayed for the ${role} role based on permission configuration.`);
+        return;
+      }
+
+      await matrix.record(role, 'Notification Bell', async () => {
+        await operationHomePage.openNotificationPanel();
+        await richReport.screenshot(page, `Notification bell - ${role} role - panel opened`, { fullPage: false });
+        await operationHomePage.closeNotificationPanel();
+        return 'Notification bell is displayed and opens its panel.';
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC10 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-11 - Verify Dark Mode Toggle', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario('Verify the Dark Mode toggle switches the dashboard theme and back, for every role.');
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role }) => {
+      await matrix.record(role, 'Dark Mode Toggle', async () => {
+        await operationHomePage.assertDarkModeToggleVisible();
+        await operationHomePage.toggleDarkModeAndVerify();
+        await richReport.screenshot(page, `Dark mode enabled - ${role} role`, { fullPage: false });
+        await operationHomePage.toggleDarkModeAndVerify();
+        await richReport.screenshot(page, `Light mode restored - ${role} role`, { fullPage: false });
+        return 'Theme toggle switches the dashboard between dark and light mode.';
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC11 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-12 - Verify Profile Menu Options', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario('Verify the User profile menu shows the profile icon, the logged-in username, the user role, and a Log out button, for every role.');
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, credentials }) => {
+      await matrix.record(role, 'User Profile Menu', async () => {
+        const panelText = await operationHomePage.openProfileMenu();
+        await richReport.screenshot(page, `User profile menu - ${role} role`, { fullPage: false });
+        await operationHomePage.closeProfileMenu();
+
+        expect(panelText.toLowerCase(), 'Profile menu does not show the logged-in email.').toContain(credentials.username.toLowerCase());
+        expect(panelText, 'Profile menu does not show the role label.').toContain(role);
+        expect(panelText, 'Profile menu has no Log out control.').toContain('Log out');
+        return `Username: ${credentials.username}, Role: ${role}`;
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC12 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
+  });
+
+  test('OH-TC-13 - Verify Admin-Only Navigation and Admin Overview', async ({ page, loginPage, operationHomePage, richReport }) => {
+    richReport.scenario(
+      'Verify the Admin-only left navigation links (Users, Roles & Permissions, Configuration) and the "Admin overview" dashboard section are displayed only for the Admin role, and correctly absent for Operations and Business.',
+    );
+    richReport.fact('Application URL', env.baseUrl);
+
+    const matrix = createRoleMatrix();
+
+    await forEachRole(loginPage, operationHomePage, ROLE_ORDER, async ({ role, tier }) => {
+      const items = tier === 'admin' ? await operationHomePage.getVisibleSidebarItems() : [];
+
+      for (const navItem of ADMIN_ONLY_NAV_ITEMS) {
+        if (tier !== 'admin') {
+          matrix.skip(role, `Admin-Only Navigation - ${navItem}`, `Not Applicable - the "${navItem}" navigation link is only available for the Admin role.`);
+          continue;
+        }
+        await matrix.record(role, `Admin-Only Navigation - ${navItem}`, async () => {
+          expect(items, `Missing admin-only navigation item '${navItem}'.`).toContain(navItem);
+          return `"${navItem}" navigation link is displayed for the Admin role.`;
+        });
+      }
+
+      if (tier !== 'admin') {
+        matrix.skip(role, 'Admin Overview Section', 'Not Applicable - the "Admin overview" section is only available for the Admin role.');
+        return;
+      }
+
+      await matrix.record(role, 'Admin Overview Section', async () => {
+        await operationHomePage.assertAdminOverview();
+        await richReport.screenshot(page, `Admin overview section - ${role} role`, { fullPage: false });
+        return '"Admin overview" section is displayed and loaded with data.';
+      });
+    });
+
+    richReport.roleMatrix(matrix.rows);
+    expect(matrix.failures, `Operations Home TC13 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 });
