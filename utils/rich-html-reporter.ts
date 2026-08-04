@@ -95,9 +95,10 @@ function getSectionTitle(specFile: string, testTitle: string): string {
   return SECTION_RULES.find((rule) => rule.matches(normalizedFile, normalizedTitle))?.title ?? OTHER_SECTION_TITLE;
 }
 
-/** Extracts the leading "TCnn" number from a test title, for sorting within a topic group. */
+/** Extracts the leading "TCnn" number from a test title, for sorting within a topic group - also
+ * matches a module-scoped id like "DI-TC01" (an optional letters-and-dash prefix ahead of "TC"). */
 function getTestCaseNumber(humanTitle: string): number {
-  const match = humanTitle.match(/^TC[_]?(\d+)/i);
+  const match = humanTitle.match(/^(?:[A-Za-z]+-)?TC[_]?(\d+)/i);
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
@@ -509,35 +510,60 @@ function renderSummaryRow(entry: ReportEntry): string {
     </tr>`;
 }
 
+<<<<<<< Updated upstream
 /**
 * The "why this failed" callout shown above a failed/timed-out test's own narrative.
 * Displays plain-language failure reasons so users don't need to open the trace.
 */
+=======
+//<<<<<<< HEAD
+/**
+ * The "why this failed" callout shown above a failed/timed-out test's own narrative.
+ * Displays plain-language failure reasons so users don't need to open the trace.
+ */
+>>>>>>> Stashed changes
 function renderReasonPanel(entry: ReportEntry): string {
   if (entry.status === 'passed' || entry.payload.failureReasons.length === 0) {
     return '';
   }
+<<<<<<< Updated upstream
  
   const items = entry.payload.failureReasons
     .map((reason) => `<li>${escapeHtml(reason)}</li>`)
     .join('');
  
+=======
+
+  const items = entry.payload.failureReasons
+    .map((reason) => `<li>${escapeHtml(reason)}</li>`)
+    .join('');
+
+>>>>>>> Stashed changes
   const label =
     entry.status === 'timedOut'
       ? 'Why this timed out'
       : 'Why this failed';
+<<<<<<< Updated upstream
  
   return `
 <div class="reason-panel">
 <div class="reason-panel-label">${escapeHtml(label)}</div>
 <ul>${items}</ul>
 </div>`;
+=======
+
+  return `
+    <div class="reason-panel">
+      <div class="reason-panel-label">${escapeHtml(label)}</div>
+      <ul>${items}</ul>
+    </div>`;
+>>>>>>> Stashed changes
 }
 function renderTestSection(entry: ReportEntry): string {
   const icon = entry.status === 'passed' ? '✓' : '✗';
   const statusLabel = entry.status === 'passed' ? 'PASSED' : entry.status === 'timedOut' ? 'TIMED OUT' : 'FAILED';
 
-  const failureBanner = entry.failureReason ? renderFailureReason(entry.failureReason) : '';
+  const failureBanner = renderReasonPanel(entry);
   const left = failureBanner + entry.payload.sections.map(renderSection).join('\n');
   const right = entry.payload.screenshots.map(renderScreenshot).join('\n');
 
