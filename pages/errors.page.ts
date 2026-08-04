@@ -83,6 +83,10 @@ export class ErrorReportPage extends BasePage {
     return Number((value ?? '0').replace(/,/g, ''));
   }
 
+  async getTargetListsSentValue(): Promise<number> {
+    return this.getSummaryCardValue('Target lists sent');
+  }
+
   /**
    * Returns the relevant summary count for a table dropdown when the UI exposes one. Status
    * options map to identically named status cards; the catch-all Status option maps to the total

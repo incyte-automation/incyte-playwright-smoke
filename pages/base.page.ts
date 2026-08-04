@@ -8,6 +8,10 @@ export class BasePage {
   // authenticated page, so it lives here instead of on any one page object.
   protected readonly darkModeToggle: Locator;
 
+  // Header notifications bell — gated by the "Notifications Bell (header)" row in Roles &
+  // Permissions, so it can disappear entirely for a role that permission is revoked for.
+  private readonly notificationsButton: Locator;
+
   // Header account menu (avatar) and its "Log out" entry — also part of the app shell.
   private readonly accountMenuButton: Locator;
   private readonly logoutButton: Locator;
@@ -26,6 +30,7 @@ export class BasePage {
 
   constructor(protected readonly page: Page) {
     this.darkModeToggle = page.getByRole('button', { name: 'Toggle theme' });
+    this.notificationsButton = page.getByRole('button', { name: 'Notifications' });
     this.accountMenuButton = page.getByRole('button', { name: 'Account menu' });
     this.logoutButton = page.getByRole('button', { name: 'Log out', exact: true });
     this.sidebarNav = page.locator('nav').first();
@@ -96,6 +101,19 @@ export class BasePage {
     }
   }
 
+  // ----- Header: notifications bell -----
+
+  async assertNotificationsBellVisible(): Promise<void> {
+    await expect(this.notificationsButton).toBeVisible();
+  }
+
+  /** Confirms the bell is gone from the header entirely - not merely obscured - since revoking
+   * the "Notifications Bell (header)" permission removes it from the DOM rather than just
+   * hiding it visually. */
+  async assertNotificationsBellHidden(): Promise<void> {
+    await expect(this.notificationsButton).toBeHidden();
+  }
+
   // ----- Header: account menu / logout -----
 
   /** Opens the account menu (avatar button) and clicks "Log out", landing back on /login. */
@@ -103,6 +121,40 @@ export class BasePage {
     await this.click(this.accountMenuButton);
     await this.click(this.logoutButton);
     await expect(this.page).toHaveURL(/\/login/);
+  }
+
+  /** Verifies a sidebar module link (e.g. "Tactics", "Vendor Config") is available - used to
+   * confirm a role's permitted module list. */
+  async assertSidebarLinkVisible(name: string): Promise<void> {
+    await expect(
+      this.page.getByRole('link', { name, exact: true }),
+      `Sidebar link '${name}' should be available to this role.`,
+    ).toBeVisible();
+  }
+
+  /** Confirms a sidebar module link is not rendered at all for a role that shouldn't have it - not
+   * merely hidden, but absent from the DOM. */
+  async assertSidebarLinkNotPresent(name: string): Promise<void> {
+    await expect(
+      this.page.getByRole('link', { name, exact: true }),
+      `Sidebar link '${name}' should NOT be available to this role.`,
+    ).toHaveCount(0);
+  }
+
+  // ----- Application-level error detection -----
+
+  /** Crash/load-failure wording that should never appear on a healthy page. Deliberately narrow so
+   * it never matches a page's own legitimate domain content (e.g. the Error Report's "Ingestion
+   * failed" rows, or the Data Ingestion "Failed / quarantined" card). */
+  private static readonly APP_ERROR_PATTERN =
+    /(something went wrong|unexpected error|an error occurred|application error|failed to load|unable to load|failed to fetch|unable to fetch|internal server error|bad gateway|not found - 404)/i;
+
+  /** Confirms the main content area shows none of this app's known crash/load-failure messages. */
+  async assertNoApplicationError(pageLabel: string): Promise<void> {
+    await expect(
+      this.page.locator('main').getByText(BasePage.APP_ERROR_PATTERN),
+      `'${pageLabel}' displayed an unexpected application error.`,
+    ).toHaveCount(0);
   }
 
   // ----- Sidebar navigation -----

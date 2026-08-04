@@ -7,6 +7,12 @@ export const DASHBOARD_CARDS = ['Live Tactics', 'Ingestion Issues', 'Files Inges
 /** The 6 stage buttons in the "End-to-end pipeline" section, left to right. */
 export const PIPELINE_STAGES = ['Tactics', 'Target Lists', 'Send', 'Monitor', 'Ingest', 'Report'] as const;
 
+/** Escapes regex metacharacters so an arbitrary section/widget label (e.g. "End-to-end pipeline")
+ * can be matched as a literal, exact string via RegExp. */
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Locators and flows for the Operation Home dashboard: stat cards, the
  * End-to-end pipeline section, its "Needs attention"/"Active tactics" panels,
@@ -114,5 +120,33 @@ export class OperationHomePage extends BasePage {
     await this.click(this.viewAllButton);
     await expect(this.tacticsHeading).toBeVisible();
     await expect(this.page).toHaveURL(/\/media-internalization\/tactics/);
+  }
+
+  /**
+   * Matches an element whose entire text is the given dashboard section or Admin Overview widget
+   * label, case-insensitively - the app renders several of these in sentence case ("End-to-end
+   * pipeline", "Admin overview", "Users & roles", ...), so this verifies the label itself rather
+   * than its typographic casing. Scoped to `<main>` and anchored so the sidebar's similarly-named
+   * nav link ("Vendor Onboarding Form") is never mistaken for the "Vendor Onboarding" admin widget.
+   */
+  private homeSectionLocator(label: string): Locator {
+    const pattern = new RegExp(`^\\s*${escapeForRegExp(label)}\\s*$`, 'i');
+    return this.page.locator('main').getByText(pattern);
+  }
+
+  async assertHomeSectionVisible(label: string): Promise<void> {
+    await expect(this.homeSectionLocator(label).first(), `Home section '${label}' is not displayed.`).toBeVisible();
+  }
+
+  /** Confirms a section/widget is absent for a role that shouldn't see it. */
+  async assertHomeSectionNotPresent(label: string): Promise<void> {
+    await expect(this.homeSectionLocator(label), `Home section '${label}' should not be visible for this role.`).toHaveCount(0);
+  }
+
+  /** Scrolls to and verifies the Admin Overview section - visible only for the Admin role. */
+  async assertAdminOverviewVisible(): Promise<void> {
+    const adminOverview = this.homeSectionLocator('Admin Overview').first();
+    await adminOverview.scrollIntoViewIfNeeded();
+    await expect(adminOverview, "The 'Admin Overview' section is not displayed.").toBeVisible();
   }
 }

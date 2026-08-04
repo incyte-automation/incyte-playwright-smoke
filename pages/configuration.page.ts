@@ -39,6 +39,10 @@ export class ConfigurationPage extends BasePage {
   private readonly tableBody: Locator;
   private readonly tableRows: Locator;
 
+  // Toast notifications (e.g. "Disabled source \"...\"") render into a fixed corner region
+  // outside the table/modal - shared across every tab's Disable/Deactivate/Reactivate actions.
+  private readonly toastRegion: Locator;
+
   constructor(page: Page) {
     super(page);
     this.configurationNavLink = page.getByRole('link', { name: 'Configuration', exact: true });
@@ -61,6 +65,8 @@ export class ConfigurationPage extends BasePage {
     this.tableHeaderCells = this.tableHeaderRow.locator('th');
     this.tableBody = page.locator('table tbody');
     this.tableRows = this.tableBody.locator('tr');
+
+    this.toastRegion = page.locator('div.fixed.top-4.right-4');
   }
 
   // ----- Navigation -----
@@ -87,6 +93,26 @@ export class ConfigurationPage extends BasePage {
     await this.configurationNavLink.click();
     await this.dataTypesTab.click();
     await expect(this.dataTypesHeading).toBeVisible();
+  }
+
+  // ----- Role-based access -----
+
+  async assertConfigurationAccessible(): Promise<void> {
+    await expect(this.configurationNavLink).toBeVisible();
+  }
+
+  /**
+   * Confirms a role has no access to Configuration: the sidebar link isn't rendered, and
+   * navigating straight to the route redirects away rather than rendering the page - covers
+   * roles where access is denied server-side, not just hidden from the nav.
+   */
+  async assertConfigurationNotAccessible(): Promise<void> {
+    await expect(this.configurationNavLink).toBeHidden();
+    await this.goto('/admin/configuration');
+    await expect(this.page).not.toHaveURL(/\/admin\/configuration/);
+    // Let the post-redirect dashboard fully settle before a caller (e.g. logout()) interacts with
+    // the header - clicking immediately after the redirect was occasionally flaky.
+    await expect(this.page.getByRole('link', { name: 'Operations Home', exact: true })).toBeVisible();
   }
 
   // ----- Table validation (shared across all four tabs) -----
@@ -119,6 +145,26 @@ export class ConfigurationPage extends BasePage {
 
   async clearTableHighlight(): Promise<void> {
     await this.clearHighlight(this.tableBody);
+  }
+
+  /** First row whose text matches, e.g. an existing "QA Automation Test Source" or "QA MultiRole"
+   * seed record - lets the disable/deactivate smoke checks target a known-safe existing row
+   * instead of a hardcoded name that seed data may not always contain. A plain string (rather
+   * than a regex prefix) re-targets the one specific row by its exact, already-known name - this
+   * still resolves correctly (to nothing) once that row is disabled and drops out of the table,
+   * whereas re-filtering by the original generic pattern would just match the next similar row. */
+  findRowMatching(pattern: RegExp | string): Locator {
+    return this.tableRows.filter({ hasText: pattern }).first();
+  }
+
+  // ----- Toasts -----
+
+  /** The most recently shown toast's text (e.g. `Disabled source "..."`) - toasts stack and
+   * persist until dismissed, so the last one in the region is the latest. */
+  async getLatestToastText(): Promise<string> {
+    const toasts = this.toastRegion.locator('> div');
+    await expect(toasts.last()).toBeVisible();
+    return (await toasts.last().innerText()).trim();
   }
 
   // ----- Shared modal actions -----
@@ -158,6 +204,41 @@ export class ConfigurationPage extends BasePage {
 
   async openEditIngestSourceModalByIndex(rowIndex: number): Promise<void> {
     await this.openRowModalByIndex(rowIndex, 'Edit');
+  }
+
+  /** Confirms the Edit Source dialog's fields and actions are all present, per the smoke test's
+   * required field list. Reads live text/labels rather than a screenshot diff. */
+  async assertIngestSourceEditFieldsVisible(): Promise<void> {
+    await expect(this.modal.getByText('Label', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText(/Connection string/i)).toBeVisible();
+    await expect(this.modal.getByText('Containers', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Root prefixes', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Layout mode', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Vendor from CSV column', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Enabled', { exact: true })).toBeVisible();
+    await expect(this.modal.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+    await expect(this.modal.getByRole('button', { name: 'Save changes', exact: true })).toBeVisible();
+  }
+
+  /**
+   * Clicks a source row's Disable button and captures the native `window.confirm()` popup this
+   * app uses for that action (unlike every other Configuration dialog, which is a custom
+   * [role="dialog"]). Accepts the popup and returns its message so the caller can assert it names
+   * the right source.
+   */
+  async disableIngestSourceRowAndCaptureConfirm(row: Locator): Promise<string> {
+    // window.confirm() blocks the page's JS thread the instant it opens, so the click itself
+    // won't resolve until the dialog is accepted. A `page.once` callback runs independently of
+    // whatever the caller is awaiting, so it can call dialog.accept() the moment the dialog
+    // opens - unlike `Promise.all([page.waitForEvent('dialog'), click()])`, which deadlocks
+    // because both promises only settle together and neither side calls accept() first.
+    let message = '';
+    this.page.once('dialog', async (dialog) => {
+      message = dialog.message();
+      await dialog.accept();
+    });
+    await this.click(row.getByRole('button', { name: 'Disable', exact: true }));
+    return message;
   }
 
   // ===================================================================
