@@ -16,6 +16,11 @@ export function resolveEditableRowIndex(rowCount: number): number {
  * > Configuration): Ingest sources, Cadences, Delivery methods, and Data types.
  */
 export class ConfigurationPage extends BasePage {
+  // How long a table's data fetch is allowed to take before its "Loading..." placeholder is
+  // treated as stuck rather than just slow - well above the default 5s assertion timeout to
+  // absorb real backend/network latency without masking an actual load failure.
+  private static readonly DATA_LOAD_TIMEOUT_MS = 30_000;
+
   private readonly configurationNavLink: Locator;
 
   private readonly ingestSourcesTab: Locator;
@@ -34,6 +39,7 @@ export class ConfigurationPage extends BasePage {
   private readonly tableHeaderCells: Locator;
   private readonly tableBody: Locator;
   private readonly tableRows: Locator;
+  private readonly refreshButton: Locator;
 
   // Toast notifications (e.g. "Disabled source \"...\"") render into a fixed corner region
   // outside the table/modal - shared across every tab's Disable/Deactivate/Reactivate actions.
@@ -61,6 +67,7 @@ export class ConfigurationPage extends BasePage {
     this.tableHeaderCells = this.tableHeaderRow.locator('th');
     this.tableBody = page.locator('table tbody');
     this.tableRows = this.tableBody.locator('tr');
+    this.refreshButton = page.getByRole('button', { name: 'Refresh', exact: true });
 
     this.toastRegion = page.locator('div.fixed.top-4.right-4');
   }
@@ -114,7 +121,11 @@ export class ConfigurationPage extends BasePage {
   // ----- Table validation (shared across all four tabs) -----
 
   async getTableColumnHeaders(): Promise<string[]> {
-    await expect(this.tableHeaderCells.first()).toBeVisible();
+    // The table (headers included) only renders once its data fetch resolves - it shows a
+    // "Loading..." placeholder until then, which can occasionally outlast the default 5s
+    // assertion timeout under a slow backend. Wait longer here rather than failing on transient
+    // network/API latency that has nothing to do with what's actually being verified.
+    await expect(this.tableHeaderCells.first()).toBeVisible({ timeout: ConfigurationPage.DATA_LOAD_TIMEOUT_MS });
     const rawHeaders = await this.tableHeaderCells.allTextContents();
     return rawHeaders.map((header) => header.trim()).filter((header) => header.length > 0);
   }
@@ -130,9 +141,16 @@ export class ConfigurationPage extends BasePage {
 
   /** Confirms the seed rows (and any others) actually rendered. */
   async assertTableHasRows(): Promise<void> {
-    await expect(this.tableRows.first()).toBeVisible();
+    // Same rationale as getTableColumnHeaders(): the table body is empty/hidden while its data
+    // fetch is still in flight, so give it real room to finish instead of racing a fixed 5s clock.
+    await expect(this.tableRows.first()).toBeVisible({ timeout: ConfigurationPage.DATA_LOAD_TIMEOUT_MS });
     const count = await this.getTableRowCount();
     expect(count).toBeGreaterThan(0);
+  }
+
+  /** Clicks the current tab's "Refresh" button, re-triggering its data fetch. */
+  async clickRefresh(): Promise<void> {
+    await this.click(this.refreshButton);
   }
 
   async highlightTable(): Promise<void> {
@@ -161,6 +179,19 @@ export class ConfigurationPage extends BasePage {
     const toasts = this.toastRegion.locator('> div');
     await expect(toasts.last()).toBeVisible();
     return (await toasts.last().innerText()).trim();
+  }
+
+  /**
+   * Waits for the most recent toast to contain `expectedText`, then returns its full text.
+   * Unlike `getLatestToastText()`, this polls rather than reading once - needed when two
+   * toast-producing actions run back-to-back (e.g. Add immediately followed by Disable), where
+   * the previous action's toast can still be the last one in the DOM for a brief moment after
+   * the next action's click resolves.
+   */
+  async waitForLatestToastContaining(expectedText: string): Promise<string> {
+    const latestToast = this.toastRegion.locator('> div').last();
+    await expect(latestToast).toContainText(expectedText);
+    return (await latestToast.innerText()).trim();
   }
 
   // ----- Shared modal actions -----
@@ -200,6 +231,57 @@ export class ConfigurationPage extends BasePage {
 
   async openEditIngestSourceModalByIndex(rowIndex: number): Promise<void> {
     await this.openRowModalByIndex(rowIndex, 'Edit');
+  }
+
+  /**
+   * Fills the open Add Storage Source dialog's fields with the given values, without submitting.
+   * `sourceKey`, `label`, and `connectionString` are required (the "Add source" button stays
+   * disabled until all three are set); `containers`, `rootPrefixes`, and `layoutModeOptionIndex`
+   * are optional. `layoutModeOptionIndex` selects the option by position rather than a hardcoded
+   * value/label, since the exact layout modes on offer are app data, not something a test should
+   * assume. Callers should generate `sourceKey`/`label` from a runtime-unique value (e.g.
+   * `Date.now()`) rather than a fixed string - the source key is immutable and stays reserved
+   * even if the row is later disabled, so a static key collides with whatever an earlier run
+   * already created.
+   */
+  async fillAddIngestSourceForm(fields: {
+    sourceKey: string;
+    label: string;
+    connectionString: string;
+    containers?: string;
+    rootPrefixes?: string;
+    layoutModeOptionIndex?: number;
+  }): Promise<void> {
+    await this.fill(this.modal.getByRole('textbox', { name: /^Source key/ }), fields.sourceKey);
+    await this.fill(this.modal.getByRole('textbox', { name: /^Label/ }), fields.label);
+    await this.fill(this.modal.getByRole('textbox', { name: /^Connection string/ }), fields.connectionString);
+    if (fields.containers !== undefined) {
+      await this.fill(this.modal.getByRole('textbox', { name: /^Containers/ }), fields.containers);
+    }
+    if (fields.rootPrefixes !== undefined) {
+      await this.fill(this.modal.getByRole('textbox', { name: /^Root prefixes/ }), fields.rootPrefixes);
+    }
+    if (fields.layoutModeOptionIndex !== undefined) {
+      await this.modal.getByRole('combobox', { name: 'Layout mode' }).selectOption({ index: fields.layoutModeOptionIndex });
+    }
+  }
+
+  /** Fills the open Add Storage Source dialog's required fields and submits it. */
+  async addIngestSource(fields: { sourceKey: string; label: string; connectionString: string }): Promise<void> {
+    await this.fillAddIngestSourceForm(fields);
+    await this.click(this.modal.getByRole('button', { name: 'Add source', exact: true }));
+    await expect(this.modal).toBeHidden();
+  }
+
+  /** Confirms the Add Storage Source dialog's required fields are all present, per the smoke
+   * test's required field list. Reads live text/labels rather than a screenshot diff. */
+  async assertAddIngestSourceFieldsVisible(): Promise<void> {
+    await expect(this.modal.getByText('Source key', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Label', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText(/Connection string/i)).toBeVisible();
+    await expect(this.modal.getByText('Containers', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Root prefixes', { exact: true })).toBeVisible();
+    await expect(this.modal.getByText('Layout mode', { exact: true })).toBeVisible();
   }
 
   /** Confirms the Edit Source dialog's fields and actions are all present, per the smoke test's

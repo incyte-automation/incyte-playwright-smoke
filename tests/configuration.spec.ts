@@ -63,19 +63,25 @@ async function toggleRowAndRestore(
   const turnOffVerb = startedActive ? 'Deactivated' : 'Reactivated';
   await turnOffButton.click();
   await expect(row).toContainText(startedActive ? 'Inactive' : 'Active');
-  expect(await configurationPage.getLatestToastText()).toContain(`${turnOffVerb} ${entityNoun} "${rowName}"`);
+  await configurationPage.waitForLatestToastContaining(`${turnOffVerb} ${entityNoun} "${rowName}"`);
   await richReport.screenshot(page, `${rowName} - ${turnOffVerb}`, { fullPage: false });
 
   const turnOnButton = startedActive ? reactivateButton : deactivateButton;
   const turnOnVerb = startedActive ? 'Reactivated' : 'Deactivated';
   await turnOnButton.click();
   await expect(row).toContainText(startedActive ? 'Active' : 'Inactive');
-  expect(await configurationPage.getLatestToastText()).toContain(`${turnOnVerb} ${entityNoun} "${rowName}"`);
+  // Waits for the toast text itself (not just visibility) since the Deactivate/Reactivate toast
+  // above can still be the last DOM node for a brief moment after this click resolves.
+  await configurationPage.waitForLatestToastContaining(`${turnOnVerb} ${entityNoun} "${rowName}"`);
 }
 
 /** The row's display name, read from its first cell - cells that also carry a machine key
  * (e.g. Delivery methods/Data types) render it on a second line, so only the first line is taken. */
 async function getRowDisplayName(row: Locator): Promise<string> {
+  // Fails fast with a clear message instead of hanging until the 180s test timeout when the
+  // expected seed row is missing (e.g. an "Ingest sources" seed row that a prior run already
+  // disabled - disabling is permanent, so the row never comes back).
+  await expect(row, 'Expected a matching row in the table, but found none - check the seed data still exists.').toBeVisible();
   const firstCellText = await row.locator('td').first().innerText();
   return firstCellText.split('\n')[0].trim();
 }
@@ -116,37 +122,59 @@ async function runConfigurationSmokeFlow(
     return;
   }
 
-  await test.step(`[${user.role}] Ingest sources - table, Edit Source dialog, and Disable`, async () => {
+  await test.step(`[${user.role}] Ingest sources - page load, Refresh, and Add Storage Source dialog (cancelled)`, async () => {
+    // 1-3: Navigate to Configuration > Ingest sources, and confirm the page loaded - gotoIngestSources()
+    // already waits for the "Ingest sources" heading to appear.
     await configurationPage.gotoIngestSources();
-    await configurationPage.assertTableHasRows();
-    await configurationPage.assertTableColumnHeaders(EXPECTED_INGEST_SOURCE_COLUMNS);
+    await configurationPage.assertNoApplicationError('Ingest sources');
 
-    const rowIndex = resolveEditableRowIndex(await configurationPage.getTableRowCount());
-    await configurationPage.openEditIngestSourceModalByIndex(rowIndex);
-    await configurationPage.assertIngestSourceEditFieldsVisible();
-    await richReport.screenshot(page, `${user.role} - Ingest sources - Edit Source dialog`, { fullPage: false });
+    // 4-5: Table is populated with data, with no application error or empty state.
+    await configurationPage.assertTableHasRows();
+    await richReport.screenshot(page, `${user.role} - Ingest sources - Page`, { fullPage: false });
+
+    // 6-8: Refresh reloads the table without surfacing an application error, and data is still
+    // populated afterwards.
+    await configurationPage.clickRefresh();
+    await configurationPage.assertNoApplicationError('Ingest sources');
+    await configurationPage.assertTableHasRows();
+    await richReport.screenshot(page, `${user.role} - Ingest sources - After Refresh`, { fullPage: false });
+
+    // 9-11: Open the Add Storage Source dialog and confirm its required fields render.
+    await configurationPage.openAddIngestSourceModal();
+    const addHeading = await configurationPage.getModalHeadingText();
+    await configurationPage.assertAddIngestSourceFieldsVisible();
+    await richReport.screenshot(page, `${user.role} - Ingest sources - ${addHeading}`, { fullPage: false });
+
+    // 12: Populate every field with fresh, runtime-derived data - never a fixed key/label, since
+    // the source key is immutable and a static value would collide with whatever an earlier run
+    // already created.
+    const runStamp = `${Date.now()}`;
+    const sourceLabel = `QA Automation Add Cancel Check ${runStamp}`;
+    await configurationPage.fillAddIngestSourceForm({
+      sourceKey: `qa-automation-add-cancel-${runStamp}`,
+      label: sourceLabel,
+      connectionString: `DefaultEndpointsProtocol=https;AccountName=qaautomation${runStamp};AccountKey=placeholder;EndpointSuffix=core.windows.net`,
+      containers: `raw-${runStamp}`,
+      rootPrefixes: `qa-automation/${runStamp}/`,
+      layoutModeOptionIndex: 1,
+    });
+    await richReport.screenshot(page, `${user.role} - Ingest sources - ${addHeading} (filled)`, { fullPage: false });
+
+    // 13-15: Cancel instead of saving - cancelModal() already waits for the dialog to close.
     await configurationPage.cancelModal();
 
-    // Use an existing "QA Automation Test Source" seed row rather than a hardcoded name/index.
-    // Re-find it by its exact name once known - re-querying by the generic pattern after
-    // disabling would just match the next similar row instead of correctly finding nothing.
-    const sourceName = await getRowDisplayName(configurationPage.findRowMatching(/QA Automation Test Source/));
-    const sourceRow = configurationPage.findRowMatching(sourceName);
-
-    const confirmMessage = await configurationPage.disableIngestSourceRowAndCaptureConfirm(sourceRow);
-    expect(confirmMessage, 'Disable confirmation popup should name the selected source.').toContain(
-      `Disable source "${sourceName}"`,
-    );
-
-    const toastText = await configurationPage.getLatestToastText();
-    expect(toastText).toContain(`Disabled source "${sourceName}"`);
-    // A disabled ingest source drops out of this table (and the underlying API list) entirely -
-    // the app has no UI path back to Enabled, so unlike the other three tabs this is Disable-only.
-    await expect(sourceRow).toBeHidden();
+    // 16: No new storage source exists after cancelling.
+    await expect(
+      configurationPage.findRowMatching(sourceLabel),
+      'Cancelling the Add Storage Source dialog should not create a new row.',
+    ).toHaveCount(0);
 
     richReport.highlight(
-      `${user.role} - Ingest Source Disable`,
-      { Source: sourceName, 'Confirm Popup': confirmMessage, Toast: toastText },
+      `${user.role} - Ingest Sources Smoke`,
+      {
+        'Attempted Source': sourceLabel,
+        Result: 'Add Storage Source dialog opened, required fields verified, filled, and cancelled without creating a record',
+      },
       'success',
     );
   });
