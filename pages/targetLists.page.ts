@@ -185,13 +185,31 @@ export class TargetListsPage extends BasePage {
    */
   async searchAndVerifyMatches(column: keyof VendorRow, term: string): Promise<{ combinationCount: number }> {
     await this.searchTargetList(term);
-    await expect
-      .poll(async () => (await this.getVisibleActivityRows()).length, { timeout: WAIT_TIMEOUT })
-      .toBeGreaterThan(0);
+
+    // "Most recent activity" always has rows before the search filter re-renders, so polling for
+    // just "row count > 0" can pass immediately on stale, pre-filter rows still on screen from
+    // before the app's debounced filter finished. Poll for the rows actually reflecting the
+    // searched term instead, and fall through to the explicit per-row assertion below for a
+    // message that names the offending row rather than surfacing the poll's generic timeout.
+    const lowerTerm = term.toLowerCase();
+    let preview: VendorRow[] = [];
+    try {
+      await expect
+        .poll(
+          async () => {
+            preview = await this.getVisibleActivityRows();
+            return preview.length > 0 && preview.every((row) => row[column].toLowerCase().includes(lowerTerm));
+          },
+          { timeout: WAIT_TIMEOUT },
+        )
+        .toBe(true);
+    } catch {
+      // Handled by the explicit assertions below.
+    }
 
     // The search box matches substrings (searching "DLBCL" also returns the distinct indication
     // "DLBCL-FL"), so "belongs to" means the column contains the term, not that it equals it.
-    const preview = await this.getVisibleActivityRows();
+    expect(preview.length, `Search for "${term}" narrowed "Most recent activity" to no rows.`).toBeGreaterThan(0);
     for (const row of preview) {
       expect(row[column].toLowerCase(), `Preview row does not belong to "${term}": ${JSON.stringify(row)}`).toContain(term.toLowerCase());
     }
