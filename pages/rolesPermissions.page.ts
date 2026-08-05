@@ -197,6 +197,20 @@ export class RolesPermissionsPage extends BasePage {
     return labels;
   }
 
+  /** Every top-level group's own label, in on-screen order - discovered live from the table
+   * (never hardcoded), so a group added, renamed, or removed later is automatically covered. */
+  async getAllGroupLabels(): Promise<string[]> {
+    const count = await this.getRowCount();
+    const labels: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const row = this.tableRows.nth(i);
+      if (await this.isGroupRow(row)) {
+        labels.push(await this.getRowLabel(row));
+      }
+    }
+    return labels;
+  }
+
   /**
    * Every child row label directly under the given group, read live from the table rather than
    * hardcoded - found by position while the table is in its default, fully-expanded state: every
@@ -237,6 +251,29 @@ export class RolesPermissionsPage extends BasePage {
     await this.click(this.permissionToggleButton(row, role));
   }
 
+  /**
+   * Confirms every child permission row (every row that isn't a group header) renders all three
+   * role controls (Admin, Operations, Business) - existence/visibility only, never clicked.
+   * Returns the number of child rows checked, so a caller can report it without a second pass.
+   */
+  async assertEveryChildRowHasRoleControls(): Promise<number> {
+    const count = await this.getRowCount();
+    let childRowsChecked = 0;
+    for (let i = 0; i < count; i++) {
+      const row = this.tableRows.nth(i);
+      if (await this.isGroupRow(row)) continue;
+      const rowLabel = await this.getRowLabel(row);
+      for (const role of ['Admin', 'Operations', 'Business'] as PermissionRole[]) {
+        await expect(
+          this.permissionToggleButton(row, role),
+          `Row "${rowLabel}" is missing its '${role}' permission control.`,
+        ).toBeVisible();
+      }
+      childRowsChecked++;
+    }
+    return childRowsChecked;
+  }
+
   /** Auto-retrying assertion of a single toggle's granted/denied state - avoids racing the
    * click's re-render with a fixed wait. */
   async assertPermissionState(row: Locator, role: PermissionRole, granted: boolean): Promise<void> {
@@ -244,6 +281,10 @@ export class RolesPermissionsPage extends BasePage {
   }
 
   // ----- Save Changes - never clicked by this suite, only its dirty/clean state is asserted -----
+
+  async assertSaveChangesButtonVisible(): Promise<void> {
+    await expect(this.saveChangesButton).toBeVisible();
+  }
 
   async assertSaveChangesDisabled(): Promise<void> {
     await expect(this.saveChangesButton).toBeDisabled();

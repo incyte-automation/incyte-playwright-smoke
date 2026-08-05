@@ -98,6 +98,16 @@ export class ConfigurationPage extends BasePage {
     await expect(this.dataTypesHeading).toBeVisible();
   }
 
+  /** Confirms all four Configuration tab buttons are displayed - they're all rendered together in
+   * the tab bar regardless of which one's content is currently showing, so this doesn't depend on
+   * which tab is active. Each gets its own assertion message so a missing tab fails clearly. */
+  async assertAllTabsVisible(): Promise<void> {
+    await expect(this.ingestSourcesTab, 'Ingest sources tab is not displayed.').toBeVisible();
+    await expect(this.cadencesTab, 'Cadences tab is not displayed.').toBeVisible();
+    await expect(this.deliveryMethodsTab, 'Delivery methods tab is not displayed.').toBeVisible();
+    await expect(this.dataTypesTab, 'Data types tab is not displayed.').toBeVisible();
+  }
+
   // ----- Role-based access -----
 
   async assertConfigurationAccessible(): Promise<void> {
@@ -219,6 +229,64 @@ export class ConfigurationPage extends BasePage {
   async cancelModal(): Promise<void> {
     await this.click(this.modal.getByRole('button', { name: 'Cancel', exact: true }));
     await expect(this.modal).toBeHidden();
+  }
+
+  /**
+   * Captures every editable field currently in the open dialog - each `<input>`'s value (or
+   * checked state, for a checkbox) and each `<select>`'s selected value - in DOM order. Generic
+   * across every Configuration Edit dialog (Ingest source, Cadence, Delivery method, Data type):
+   * never assumes a specific field set, so the same capture/compare proves "Cancel discarded
+   * every change" regardless of which dialog is open or how many fields it has.
+   */
+  async captureModalFieldValues(): Promise<{ type: string; value: string }[]> {
+    return this.modal.locator('input, select').evaluateAll((elements) =>
+      elements.map((element) => {
+        if (element.tagName.toLowerCase() === 'select') {
+          return { type: 'select', value: (element as HTMLSelectElement).value };
+        }
+        const input = element as HTMLInputElement;
+        return { type: input.type, value: input.type === 'checkbox' ? String(input.checked) : input.value };
+      }),
+    );
+  }
+
+  /**
+   * Modifies every editable field in the open dialog to a value different from whatever it
+   * currently holds, without saving - every text/number input gets a fresh, timestamped value,
+   * every checkbox is toggled, and every dropdown is switched to a different option by position
+   * (never a hardcoded option value/label, since the exact choices on offer are app data). Used
+   * together with {@link captureModalFieldValues} to prove Cancel discards every kind of unsaved
+   * edit, not just one field.
+   */
+  async modifyEveryModalField(): Promise<void> {
+    const stamp = Date.now();
+
+    const textLikeInputs = this.modal.locator('input:not([type="checkbox"])');
+    const textLikeCount = await textLikeInputs.count();
+    for (let i = 0; i < textLikeCount; i++) {
+      const input = textLikeInputs.nth(i);
+      const inputType = await input.getAttribute('type');
+      const newValue = inputType === 'number' ? String(Number((await input.inputValue()) || '0') + 1) : `QA Temp Edit ${stamp}-${i}`;
+      await this.fill(input, newValue);
+    }
+
+    const checkboxes = this.modal.getByRole('checkbox');
+    const checkboxCount = await checkboxes.count();
+    for (let i = 0; i < checkboxCount; i++) {
+      await this.click(checkboxes.nth(i));
+    }
+
+    const selects = this.modal.locator('select');
+    const selectCount = await selects.count();
+    for (let i = 0; i < selectCount; i++) {
+      const select = selects.nth(i);
+      const optionCount = await select.locator('option').count();
+      const currentValue = await select.inputValue();
+      for (let optionIndex = 0; optionIndex < optionCount; optionIndex++) {
+        await select.selectOption({ index: optionIndex });
+        if ((await select.inputValue()) !== currentValue) break;
+      }
+    }
   }
 
   // ===================================================================

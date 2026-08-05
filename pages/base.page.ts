@@ -28,6 +28,11 @@ export class BasePage {
   // collapsed or expanded.
   private readonly sidebarNavLinks: Locator;
 
+  // Real browser console "error"-level messages, collected from page-object construction onward
+  // - lets a test assert none were logged during whatever it just did, without a separate
+  // opt-in/start step.
+  private readonly consoleErrorMessages: string[] = [];
+
   constructor(protected readonly page: Page) {
     this.darkModeToggle = page.getByRole('button', { name: 'Toggle theme' });
     this.notificationsButton = page.getByRole('button', { name: 'Notifications' });
@@ -37,6 +42,10 @@ export class BasePage {
     this.sidebarCollapseToggle = page.getByTitle(/^(Collapse|Expand) sidebar$/);
     this.firstSidebarLinkLabel = this.sidebarNav.locator('a span.whitespace-nowrap').first();
     this.sidebarNavLinks = this.sidebarNav.locator('a[title]');
+
+    this.page.on('console', (message) => {
+      if (message.type() === 'error') this.consoleErrorMessages.push(message.text());
+    });
   }
 
   async goto(path: string): Promise<void> {
@@ -155,6 +164,24 @@ export class BasePage {
       this.page.locator('main').getByText(BasePage.APP_ERROR_PATTERN),
       `'${pageLabel}' displayed an unexpected application error.`,
     ).toHaveCount(0);
+  }
+
+  // ----- Browser console error detection -----
+
+  /** Discards any console errors collected so far - call right before the interactions a test
+   * wants to verify produce none, so an unrelated error from earlier navigation/login isn't
+   * attributed to them. */
+  clearConsoleErrors(): void {
+    this.consoleErrorMessages.length = 0;
+  }
+
+  /** Confirms no real browser console "error"-level message has been logged since construction
+   * (or since {@link clearConsoleErrors} was last called). */
+  assertNoConsoleErrors(pageLabel: string): void {
+    expect(
+      this.consoleErrorMessages,
+      `'${pageLabel}' logged unexpected browser console error(s):\n${this.consoleErrorMessages.join('\n')}`,
+    ).toEqual([]);
   }
 
   // ----- Sidebar navigation -----

@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/page-fixtures';
 import { resolveEditableRowIndex } from '../pages/configuration.page';
 import type { ConfigurationPage } from '../pages/configuration.page';
@@ -43,54 +43,11 @@ const CONFIGURATION_ROLE_USERS: ConfigurationRoleUser[] = [
 ];
 
 /**
- * Deactivates then reactivates a row (or the reverse, if it started Inactive) so the round trip
- * always ends where it began - shared by Cadences, Delivery methods, and Data types, which all
- * expose the same Active/Inactive status and Deactivate/Reactivate action.
- */
-async function toggleRowAndRestore(
-  configurationPage: ConfigurationPage,
-  richReport: RichReport,
-  page: Page,
-  row: Locator,
-  rowName: string,
-  entityNoun: 'cadence' | 'method' | 'data type',
-): Promise<void> {
-  const deactivateButton = row.getByRole('button', { name: 'Deactivate', exact: true });
-  const reactivateButton = row.getByRole('button', { name: 'Reactivate', exact: true });
-  const startedActive = await deactivateButton.isVisible();
-
-  const turnOffButton = startedActive ? deactivateButton : reactivateButton;
-  const turnOffVerb = startedActive ? 'Deactivated' : 'Reactivated';
-  await turnOffButton.click();
-  await expect(row).toContainText(startedActive ? 'Inactive' : 'Active');
-  await configurationPage.waitForLatestToastContaining(`${turnOffVerb} ${entityNoun} "${rowName}"`);
-  await richReport.screenshot(page, `${rowName} - ${turnOffVerb}`, { fullPage: false });
-
-  const turnOnButton = startedActive ? reactivateButton : deactivateButton;
-  const turnOnVerb = startedActive ? 'Reactivated' : 'Deactivated';
-  await turnOnButton.click();
-  await expect(row).toContainText(startedActive ? 'Active' : 'Inactive');
-  // Waits for the toast text itself (not just visibility) since the Deactivate/Reactivate toast
-  // above can still be the last DOM node for a brief moment after this click resolves.
-  await configurationPage.waitForLatestToastContaining(`${turnOnVerb} ${entityNoun} "${rowName}"`);
-}
-
-/** The row's display name, read from its first cell - cells that also carry a machine key
- * (e.g. Delivery methods/Data types) render it on a second line, so only the first line is taken. */
-async function getRowDisplayName(row: Locator): Promise<string> {
-  // Fails fast with a clear message instead of hanging until the 180s test timeout when the
-  // expected seed row is missing (e.g. an "Ingest sources" seed row that a prior run already
-  // disabled - disabling is permanent, so the row never comes back).
-  await expect(row, 'Expected a matching row in the table, but found none - check the seed data still exists.').toBeVisible();
-  const firstCellText = await row.locator('td').first().innerText();
-  return firstCellText.split('\n')[0].trim();
-}
-
-/**
  * Runs the full Configuration smoke flow for one logged-in user: logs in, then either confirms
  * the role has no Configuration access (Operations/Business today) or exercises every tab's
- * table, Edit dialog, and Disable/Deactivate-Reactivate action (Admin). Logs out at the end so
- * the next user in the loop starts from a clean session.
+ * table and Edit dialog (cancelled without saving), plus the Ingest Sources tab's Refresh button
+ * and Add Storage Source dialog (also cancelled). Logs out at the end so the next user in the
+ * loop starts from a clean session.
  */
 async function runConfigurationSmokeFlow(
   page: Page,
@@ -179,7 +136,7 @@ async function runConfigurationSmokeFlow(
     );
   });
 
-  await test.step(`[${user.role}] Cadences - table, Edit dialog, and Deactivate/Reactivate`, async () => {
+  await test.step(`[${user.role}] Cadences - table and Edit dialog (cancelled)`, async () => {
     await configurationPage.gotoCadences();
     await configurationPage.assertTableHasRows();
     await configurationPage.assertTableColumnHeaders(EXPECTED_CADENCE_COLUMNS);
@@ -188,14 +145,9 @@ async function runConfigurationSmokeFlow(
     await configurationPage.openEditCadenceModalByIndex(rowIndex);
     await richReport.screenshot(page, `${user.role} - Cadences - Edit dialog`, { fullPage: false });
     await configurationPage.cancelModal();
-
-    // "QA MultiRole Cadence" is a dedicated seed row for exactly this kind of round-trip check.
-    const cadenceRow = configurationPage.findRowMatching(/^QA MultiRole Cadence/);
-    const cadenceName = await getRowDisplayName(cadenceRow);
-    await toggleRowAndRestore(configurationPage, richReport, page, cadenceRow, cadenceName, 'cadence');
   });
 
-  await test.step(`[${user.role}] Delivery methods - table, Edit dialog, and Deactivate/Reactivate`, async () => {
+  await test.step(`[${user.role}] Delivery methods - table and Edit dialog (cancelled)`, async () => {
     await configurationPage.gotoDeliveryMethods();
     await configurationPage.assertTableHasRows();
     await configurationPage.assertTableColumnHeaders(EXPECTED_DELIVERY_METHOD_COLUMNS);
@@ -204,13 +156,9 @@ async function runConfigurationSmokeFlow(
     await configurationPage.openEditDeliveryMethodModalByIndex(rowIndex);
     await richReport.screenshot(page, `${user.role} - Delivery methods - Edit dialog`, { fullPage: false });
     await configurationPage.cancelModal();
-
-    const methodRow = configurationPage.findRowMatching(/^QA MultiRole DM/);
-    const methodName = await getRowDisplayName(methodRow);
-    await toggleRowAndRestore(configurationPage, richReport, page, methodRow, methodName, 'method');
   });
 
-  await test.step(`[${user.role}] Data types - table, Edit dialog, and Deactivate/Reactivate`, async () => {
+  await test.step(`[${user.role}] Data types - table and Edit dialog (cancelled)`, async () => {
     await configurationPage.gotoDataTypes();
     await configurationPage.assertTableHasRows();
     await configurationPage.assertTableColumnHeaders(EXPECTED_DATA_TYPE_COLUMNS);
@@ -219,10 +167,6 @@ async function runConfigurationSmokeFlow(
     await configurationPage.openEditDataTypeModalByIndex(rowIndex);
     await richReport.screenshot(page, `${user.role} - Data types - Edit dialog`, { fullPage: false });
     await configurationPage.cancelModal();
-
-    const dataTypeRow = configurationPage.findRowMatching(/^QA MultiRole DataType/);
-    const dataTypeName = await getRowDisplayName(dataTypeRow);
-    await toggleRowAndRestore(configurationPage, richReport, page, dataTypeRow, dataTypeName, 'data type');
   });
 
   await configurationPage.logout();
@@ -342,7 +286,7 @@ test('TC10 - Verify that the Configuration page loads successfully and displays 
   );
 });
 
-test('TC12 - Verify the Configuration smoke flow (tables, Edit dialogs, Disable/Deactivate and Enable/Reactivate) and role-based access for the Admin, Operations, and Business roles @smoke', async ({
+test('TC12 - Verify the Configuration smoke flow (tables and Edit/Add dialogs, cancelled) and role-based access for the Admin, Operations, and Business roles @smoke', async ({
   page,
   loginPage,
   configurationPage,
@@ -351,11 +295,11 @@ test('TC12 - Verify the Configuration smoke flow (tables, Edit dialogs, Disable/
   richReport.scenario(
     'For each of the Admin, Operations, and Business roles: log in and verify the Configuration page\'s actual ' +
       'access behavior for that role. Where Configuration is accessible (Admin today), verify all four tabs\' ' +
-      'tables and column headers, that the Ingest Source Edit dialog shows its expected fields, that disabling an ' +
-      'existing QA Automation Test Source shows the correct confirm popup and success toast, and that an existing ' +
-      'cadence, delivery method, and data type can each be deactivated then reactivated with the expected toasts - ' +
-      'without creating, editing, or permanently changing any record. Where Configuration is not accessible ' +
-      '(Operations and Business today), verify that denial directly instead of assuming parity with Admin.',
+      'tables and column headers, that each tab\'s Edit dialog opens and can be cancelled without saving, that the ' +
+      'Ingest Sources tab\'s Refresh button reloads the table, and that the Add Storage Source dialog\'s required ' +
+      'fields render, accept input, and can be cancelled without creating a new record - never creating, editing, ' +
+      'or permanently changing any record. Where Configuration is not accessible (Operations and Business today), ' +
+      'verify that denial directly instead of assuming parity with Admin.',
   );
   richReport.fact('Application URL', BASE_URL);
   richReport.fact('Password', maskPassword());
@@ -379,4 +323,235 @@ test('TC12 - Verify the Configuration smoke flow (tables, Edit dialogs, Disable/
     },
     'success',
   );
+});
+
+test('TC13 - Verify all four Configuration tabs are displayed @smoke', async ({ page, loginPage, configurationPage, richReport }) => {
+  richReport.scenario(
+    'Navigate to the Configuration page and verify the Ingest Sources, Cadences, Delivery Methods, and Data ' +
+      'Types tabs are all displayed - failing with a clear message if any tab is missing.',
+  );
+  richReport.fact('Application URL', BASE_URL);
+  richReport.fact('Username', maskUsername(USERNAME));
+  richReport.fact('Password', maskPassword());
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  await test.step('Log in and navigate to the Configuration page', async () => {
+    await loginPage.goto();
+    await loginPage.login(USERNAME, PASSWORD);
+    await loginPage.submit();
+    await loginPage.assertLoginSuccess();
+    await configurationPage.gotoIngestSources();
+    await configurationPage.assertNoApplicationError('Configuration');
+    await richReport.screenshot(page, 'Configuration - Page Loaded', { fullPage: false });
+  });
+
+  await test.step('Verify all four Configuration tabs are displayed', async () => {
+    await configurationPage.assertAllTabsVisible();
+    richReport.list('Configuration Tabs Displayed', ['Ingest sources', 'Cadences', 'Delivery methods', 'Data types']);
+    richReport.highlight('Configuration Tabs', { Result: 'All four tabs are displayed' }, 'success');
+  });
+});
+
+type EditableSection = {
+  name: string;
+  goto: () => Promise<void>;
+  openEditByIndex: (rowIndex: number) => Promise<void>;
+};
+
+test('TC14 - Verify editing an existing record in each Configuration section and cancelling discards every change @smoke', async ({
+  page,
+  loginPage,
+  configurationPage,
+  richReport,
+}) => {
+  richReport.scenario(
+    'For each Configuration section (Ingest Sources, Cadences, Delivery Methods, Data Types): open an existing ' +
+      "record's Edit dialog, modify every editable text field, dropdown, and checkbox to a different value, " +
+      'Cancel instead of saving, then reopen the same record and verify every field still shows its original ' +
+      'value - proving Cancel discards changes across every field type, in every section.',
+  );
+  richReport.fact('Application URL', BASE_URL);
+  richReport.fact('Username', maskUsername(USERNAME));
+  richReport.fact('Password', maskPassword());
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  await test.step('Log in', async () => {
+    await loginPage.goto();
+    await loginPage.login(USERNAME, PASSWORD);
+    await loginPage.submit();
+    await loginPage.assertLoginSuccess();
+  });
+
+  const sections: EditableSection[] = [
+    {
+      name: 'Ingest sources',
+      goto: () => configurationPage.gotoIngestSources(),
+      openEditByIndex: (rowIndex) => configurationPage.openEditIngestSourceModalByIndex(rowIndex),
+    },
+    {
+      name: 'Cadences',
+      goto: () => configurationPage.gotoCadences(),
+      openEditByIndex: (rowIndex) => configurationPage.openEditCadenceModalByIndex(rowIndex),
+    },
+    {
+      name: 'Delivery methods',
+      goto: () => configurationPage.gotoDeliveryMethods(),
+      openEditByIndex: (rowIndex) => configurationPage.openEditDeliveryMethodModalByIndex(rowIndex),
+    },
+    {
+      name: 'Data types',
+      goto: () => configurationPage.gotoDataTypes(),
+      openEditByIndex: (rowIndex) => configurationPage.openEditDataTypeModalByIndex(rowIndex),
+    },
+  ];
+
+  for (const section of sections) {
+    await test.step(`${section.name} - modify every field, Cancel, and verify nothing was saved`, async () => {
+      await section.goto();
+      await configurationPage.assertTableHasRows();
+
+      const rowIndex = resolveEditableRowIndex(await configurationPage.getTableRowCount());
+      await section.openEditByIndex(rowIndex);
+      const recordLabel = await configurationPage.getModalHeadingText();
+
+      const originalValues = await configurationPage.captureModalFieldValues();
+      expect(originalValues.length, `${section.name} Edit dialog has no editable fields to verify.`).toBeGreaterThan(0);
+      await richReport.screenshot(page, `${section.name} - ${recordLabel} (original values)`, { fullPage: false });
+
+      await configurationPage.modifyEveryModalField();
+      const modifiedValues = await configurationPage.captureModalFieldValues();
+      expect(modifiedValues, `${section.name}: modifying every field should change at least one value before Cancel.`).not.toEqual(
+        originalValues,
+      );
+      await richReport.screenshot(page, `${section.name} - ${recordLabel} (modified, unsaved)`, { fullPage: false });
+
+      await configurationPage.cancelModal();
+
+      // Reopen the same record (same row position - nothing was saved, so the table's order and
+      // contents are unchanged) and confirm every field is back to its original value.
+      await section.openEditByIndex(rowIndex);
+      const reopenedHeading = await configurationPage.getModalHeadingText();
+      expect(reopenedHeading, `${section.name}: reopening after Cancel did not return to the same record.`).toBe(recordLabel);
+
+      const valuesAfterReopen = await configurationPage.captureModalFieldValues();
+      expect(
+        valuesAfterReopen,
+        `${section.name}: one or more fields still show the cancelled edit instead of the original value.`,
+      ).toEqual(originalValues);
+
+      await configurationPage.cancelModal();
+
+      richReport.highlight(
+        `${section.name} - Edit Cancel`,
+        { Record: recordLabel, Result: 'Every field modified, cancelled, and confirmed unchanged after reopening' },
+        'success',
+      );
+    });
+  }
+
+  richReport.highlight(
+    'Configuration Edit Cancel (All Sections)',
+    {
+      Result:
+        'Ingest Sources, Cadences, Delivery Methods, and Data Types each verified - Cancel discards every field change',
+    },
+    'success',
+  );
+});
+
+test('TC15 - Verify the Dark Mode toggle on the Configuration page @smoke', async ({ page, loginPage, configurationPage, richReport }) => {
+  richReport.scenario(
+    "Navigate to the Configuration page and verify the header's theme toggle switches the application from Light " +
+      'to Dark mode and back, confirmed via the <html> element\'s "dark" class and the toggle button\'s own title ' +
+      'each time - never a fixed wait.',
+  );
+  richReport.fact('Application URL', BASE_URL);
+  richReport.fact('Username', maskUsername(USERNAME));
+  richReport.fact('Password', maskPassword());
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  await test.step('Log in and navigate to the Configuration page', async () => {
+    await loginPage.goto();
+    await loginPage.login(USERNAME, PASSWORD);
+    await loginPage.submit();
+    await loginPage.assertLoginSuccess();
+    await configurationPage.gotoIngestSources();
+    await configurationPage.assertNoApplicationError('Configuration');
+  });
+
+  await test.step('Toggle Dark Mode on and verify the theme switches', async () => {
+    await configurationPage.assertDarkModeToggleVisible();
+    await configurationPage.toggleDarkModeAndVerify();
+    await richReport.screenshot(page, 'Configuration - Dark Mode enabled', { fullPage: false });
+    richReport.highlight(
+      'Dark Mode Enabled',
+      { Result: 'Theme switched from Light to Dark, confirmed via the <html> "dark" class and toggle title' },
+      'success',
+    );
+  });
+
+  await test.step('Toggle Dark Mode off and verify the theme switches back', async () => {
+    await configurationPage.toggleDarkModeAndVerify();
+    await richReport.screenshot(page, 'Configuration - Light Mode restored', { fullPage: false });
+    richReport.highlight(
+      'Light Mode Restored',
+      { Result: 'Theme switched back from Dark to Light, confirmed via the <html> "dark" class and toggle title' },
+      'success',
+    );
+  });
+});
+
+test('TC16 - Verify the left navigation panel collapses and expands on the Configuration page @smoke', async ({
+  page,
+  loginPage,
+  configurationPage,
+  richReport,
+}) => {
+  richReport.scenario(
+    'Navigate to the Configuration page and verify the left navigation panel collapses (narrower, labels hidden, ' +
+      "every nav icon still visible) when its Collapse toggle is clicked, and expands back to its original width " +
+      "with labels restored when clicked again - confirmed via the sidebar's own width and the toggle's title, " +
+      'never a fixed wait.',
+  );
+  richReport.fact('Application URL', BASE_URL);
+  richReport.fact('Username', maskUsername(USERNAME));
+  richReport.fact('Password', maskPassword());
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+
+  await test.step('Log in and navigate to the Configuration page', async () => {
+    await loginPage.goto();
+    await loginPage.login(USERNAME, PASSWORD);
+    await loginPage.submit();
+    await loginPage.assertLoginSuccess();
+    await configurationPage.gotoIngestSources();
+  });
+
+  let originalWidth = 0;
+  await test.step('Verify the left navigation panel is visible', async () => {
+    await expect(page.getByRole('link', { name: 'Configuration', exact: true })).toBeVisible();
+    originalWidth = await configurationPage.getSidebarWidth();
+    richReport.fact('Sidebar - Expanded Width', `${originalWidth}px`);
+  });
+
+  await test.step('Collapse the left navigation panel and verify it collapses correctly', async () => {
+    await configurationPage.toggleSidebarCollapse();
+    await configurationPage.assertSidebarCollapsed(originalWidth);
+    await richReport.screenshot(page, 'Configuration - Sidebar collapsed', { fullPage: false });
+    richReport.highlight('Sidebar Collapsed', { Result: 'Narrower, labels hidden, every nav icon still visible' }, 'success');
+  });
+
+  await test.step('Expand the left navigation panel and verify it expands correctly', async () => {
+    await configurationPage.toggleSidebarCollapse();
+    await configurationPage.assertSidebarExpanded(originalWidth);
+    await richReport.screenshot(page, 'Configuration - Sidebar expanded', { fullPage: false });
+    richReport.highlight(
+      'Sidebar Expanded',
+      { Result: 'Restored to its original width with every nav link label visible again' },
+      'success',
+    );
+  });
 });

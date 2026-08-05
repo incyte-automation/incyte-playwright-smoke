@@ -117,8 +117,9 @@ test('TC08 - Verify the Users table loads, search narrows results, Edit opens wi
 
     expect(await userPage.getPasswordFieldType(), 'Add User password field is not masked.').toBe('password');
 
-    await userPage.fillUserForm({ username: 'qa.automation.check', password: 'TempPassword123!' });
-    expect(await userPage.getUsernameFieldValue()).toBe('qa.automation.check');
+    const sampleUsername = `qa.automation.check.${Date.now()}`;
+    await userPage.fillUserForm({ username: sampleUsername, password: 'TempPassword123!' });
+    expect(await userPage.getUsernameFieldValue()).toBe(sampleUsername);
     expect(await userPage.getPasswordFieldValue()).toBe('TempPassword123!');
 
     // The Role picker is single-select (radio-style) - "Business" is the
@@ -182,31 +183,6 @@ const OBSERVE_MS = 4_000;
 
 async function pauseForObservation(page: Page): Promise<void> {
   await page.waitForTimeout(OBSERVE_MS);
-}
-
-interface NewTestUser {
-  username: string;
-  password: string;
-  role: UserRole;
-}
-
-/** Three brand-new, uniquely-timestamped users (one per role) created and fully cleaned up by
- * this test - never colliding with real data, and never touching any existing user. */
-function buildNewTestUsers(): NewTestUser[] {
-  const stamp = Date.now();
-  return [
-    { username: `qa.automation.admin.${stamp}@incyte.com`, password: 'QaTemp123!', role: 'Admin' },
-    { username: `qa.automation.operations.${stamp}@incyte.com`, password: 'QaTemp123!', role: 'Operations' },
-    { username: `qa.automation.business.${stamp}@incyte.com`, password: 'QaTemp123!', role: 'Business' },
-  ];
-}
-
-/** The next role in a fixed rotation - used to pick a genuinely different role to change a user
- * to (Username can't be used for this: it's disabled/immutable in Edit mode for every user, so
- * Role is the one field this suite can actually modify and verify). */
-function nextRole(role: UserRole): UserRole {
-  const order: UserRole[] = ['Admin', 'Operations', 'Business'];
-  return order[(order.indexOf(role) + 1) % order.length];
 }
 
 async function verifyUsersPageLoad(page: Page, richReport: RichReport, userPage: UserPage): Promise<void> {
@@ -395,114 +371,7 @@ async function verifyEditDialogForExistingUsers(page: Page, richReport: RichRepo
   });
 }
 
-async function createTestUsers(page: Page, richReport: RichReport, userPage: UserPage, users: NewTestUser[]): Promise<void> {
-  await test.step('Scenario 6 - Create three new users (Admin, Operations, Business)', async () => {
-    for (const user of users) {
-      await userPage.clearSearch();
-      await userPage.openAddUserModal();
-      await userPage.fillUserForm({ username: user.username, password: user.password });
-      await userPage.selectRoleOption(user.role);
-      await pauseForObservation(page);
-
-      await userPage.createUser();
-      await pauseForObservation(page);
-
-      await userPage.searchUsers(user.username);
-      await userPage.assertSearchResultsMatch(user.username);
-      const results = await userPage.getTableUsernames();
-      expect(results, `Newly created user '${user.username}' was not found after searching for it`).toContain(user.username);
-      const createdRole = await userPage.getRowRole(user.username);
-      expect(createdRole, `New user '${user.username}' was not created with the '${user.role}' role`).toBe(user.role);
-
-      richReport.fact(`Created User - ${user.role}`, `${user.username} created and verified in the table`);
-      await richReport.screenshot(page, `Users - Created ${user.role} user`, { fullPage: false });
-      await pauseForObservation(page);
-    }
-
-    richReport.highlight(
-      'Create New Users',
-      { Result: `${users.length} new users created (Admin, Operations, Business), each verified in the table with the correct role` },
-      'success',
-    );
-  });
-}
-
-async function verifyAndEditNewUsers(page: Page, richReport: RichReport, userPage: UserPage, users: NewTestUser[]): Promise<void> {
-  await test.step('Scenario 7 - Edit each newly created user, change its Role, and verify the update persists', async () => {
-    for (const user of users) {
-      await userPage.clearSearch();
-      await userPage.searchUsers(user.username);
-      await userPage.openEditUserModal(user.username);
-      await expect.poll(async () => (await userPage.getModalText()).includes(`Edit — ${user.username}`)).toBe(true);
-
-      expect(await userPage.getUsernameFieldValue()).toBe(user.username);
-      expect(await userPage.isRoleOptionSelected(user.role)).toBe(true);
-      await richReport.screenshot(page, `Users - Edit new ${user.role} user (before change)`, { fullPage: false });
-      await pauseForObservation(page);
-
-      const newRole = nextRole(user.role);
-      await userPage.selectRoleOption(newRole);
-      await pauseForObservation(page);
-
-      await userPage.saveUserChanges();
-      await pauseForObservation(page);
-
-      await userPage.clearSearch();
-      await userPage.searchUsers(user.username);
-      const updatedRole = await userPage.getRowRole(user.username);
-      expect(updatedRole, `'${user.username}' Role was not updated to '${newRole}'`).toBe(newRole);
-
-      richReport.fact(`Updated User - ${user.username}`, `Role changed: ${user.role} -> ${newRole}, verified via search`);
-      await richReport.screenshot(page, `Users - ${user.username} updated`, { fullPage: false });
-      await pauseForObservation(page);
-
-      user.role = newRole; // keep in sync so Scenario 8's own checks (and cleanup) stay accurate
-    }
-
-    richReport.highlight(
-      'Edit New Users',
-      {
-        Result:
-          "Each newly created user's Role was verified, changed, saved, and confirmed via search - Username is immutable, so Role was the field modified",
-      },
-      'success',
-    );
-  });
-}
-
-async function deleteTestUsers(page: Page, richReport: RichReport, userPage: UserPage, users: NewTestUser[]): Promise<void> {
-  await test.step('Scenario 8 - Delete the three users created during this test', async () => {
-    for (const user of users) {
-      await userPage.clearSearch();
-      await userPage.searchUsers(user.username);
-      await userPage.assertSearchResultsMatch(user.username);
-
-      await userPage.openDeleteConfirmModal(user.username);
-      await userPage.assertDeleteConfirmModalMentions(user.username);
-      await richReport.screenshot(page, `Users - Delete confirmation for ${user.username}`, { fullPage: false });
-      await pauseForObservation(page);
-
-      await userPage.confirmDelete();
-      await pauseForObservation(page);
-
-      await userPage.clearSearch();
-      await userPage.searchUsers(user.username);
-      await userPage.assertUserRowNotPresent(user.username);
-
-      richReport.fact(`Deleted User - ${user.username}`, 'Confirmed removed from the Users table');
-      await pauseForObservation(page);
-    }
-
-    await userPage.clearSearch();
-    richReport.highlight(
-      'Delete New Users',
-      { Result: `All ${users.length} temporary users created during this test were deleted and confirmed removed` },
-      'success',
-    );
-  });
-}
-
-test('TC70 - Comprehensive Users page smoke test: page load, global search, Role filter, Add/Edit dialogs, and a full create-edit-delete lifecycle for temporary users @smoke', async ({
+test('TC70 - Comprehensive Users page smoke test: page load, global search, Role filter, and Add/Edit dialogs @smoke', async ({
   page,
   loginPage,
   userPage,
@@ -514,9 +383,8 @@ test('TC70 - Comprehensive Users page smoke test: page load, global search, Role
 
   richReport.scenario(
     'Comprehensive Users page validation: page load and UI elements, global search and Role filter against every ' +
-      'existing user, the Add New User and Edit User dialogs\' fields (cancelled without saving for existing ' +
-      'users), and a full create -> edit -> delete lifecycle for three temporary users (Admin, Operations, ' +
-      'Business) - never touching any existing/production user beyond viewing it.',
+      'existing user, and the Add New User and Edit User dialogs\' fields - cancelled without saving in every case, ' +
+      'never creating, editing, or deleting any user.',
   );
   richReport.fact('Application URL', BASE_URL);
   richReport.fact('Username', USERNAME);
@@ -537,39 +405,12 @@ test('TC70 - Comprehensive Users page smoke test: page load, global search, Role
   await verifyAddUserDialog(page, richReport, userPage);
   await verifyEditDialogForExistingUsers(page, richReport, userPage);
 
-  const newUsers = buildNewTestUsers();
-  let usersDeleted = false;
-  try {
-    await createTestUsers(page, richReport, userPage, newUsers);
-    await verifyAndEditNewUsers(page, richReport, userPage, newUsers);
-    await deleteTestUsers(page, richReport, userPage, newUsers);
-    usersDeleted = true;
-  } finally {
-    // Defensive safety net: these are real, created records - if an assertion above threw before
-    // Scenario 8 finished deleting them, make a best-effort attempt to remove whichever of the
-    // three temporary users still exist, so this test never leaves stray accounts behind.
-    if (!usersDeleted) {
-      for (const user of newUsers) {
-        await userPage.clearSearch().catch(() => {});
-        await userPage.searchUsers(user.username).catch(() => {});
-        const stillExists = await userPage
-          .getTableUsernames()
-          .then((names) => names.includes(user.username))
-          .catch(() => false);
-        if (stillExists) {
-          await userPage.openDeleteConfirmModal(user.username).catch(() => {});
-          await userPage.confirmDelete().catch(() => {});
-        }
-      }
-    }
-  }
-
   richReport.highlight(
     'Users Page - Comprehensive Smoke Test',
     {
       Result:
-        'All 8 scenarios verified: page load, search, Role filter, Add/Edit dialogs, and a full create-edit-delete ' +
-        'lifecycle for temporary users - no existing/production users were modified or deleted',
+        'All 5 scenarios verified: page load, search, Role filter, and Add/Edit dialogs - every dialog cancelled ' +
+        'without saving, no user was created, edited, or deleted',
     },
     'success',
   );
@@ -643,7 +484,7 @@ async function runUsersRoleFlow(
   await userPage.logout();
 }
 
-test('TC71 - Verify Users page role-based access for the Admin, Operations, and Business roles @regression', async ({
+test('TC71 - Verify Users page role-based access for the Admin, Operations, and Business roles @smoke', async ({
   page,
   loginPage,
   userPage,

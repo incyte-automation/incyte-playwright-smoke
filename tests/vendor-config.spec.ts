@@ -756,8 +756,13 @@ async function verifyDynamicVendorSearchMatrix(page: Page, richReport: RichRepor
     await page.reload();
     await vendorConfigPage.assertVendorTableHasRows();
 
-    const names = await vendorConfigPage.getVendorNames();
-    expect(names.length, 'No vendor rows found').toBeGreaterThan(0);
+    // Auto-generated "QA ..." fixture vendors (created/renamed by other tests' own create/edit
+    // flows against this shared environment) are excluded before picking - same rationale as
+    // verifyBrandIndicationRequiresComment's identical filter below: they're volatile, not real
+    // business data, and a row picked here can otherwise be renamed or removed by unrelated
+    // concurrent activity before this step's own search/verify finishes with it.
+    const names = (await vendorConfigPage.getVendorNames()).filter((name) => !/^QA /i.test(name));
+    expect(names.length, 'No non-QA-fixture vendor rows found').toBeGreaterThan(0);
 
     const randomIndex = Math.floor(Math.random() * names.length);
     const picks: { positionLabel: string; name: string }[] = [
@@ -1156,7 +1161,7 @@ test('TC09 - Verify every Vendor Config column filter opens its popover, and the
   });
 });
 
-test('TC64 - Admin User: verify Vendor Config menu access and full module validation @regression', async ({
+test('TC64 - Admin User: verify Vendor Config menu access and full module validation @smoke', async ({
   page,
   loginPage,
   vendorConfigPage,
@@ -1197,7 +1202,7 @@ test('TC64 - Admin User: verify Vendor Config menu access and full module valida
   );
 });
 
-test('TC65 - Operation User: verify Vendor Config menu access and full module validation @regression', async ({
+test('TC65 - Operation User: verify Vendor Config menu access and full module validation @smoke', async ({
   page,
   loginPage,
   vendorConfigPage,
@@ -1236,7 +1241,7 @@ test('TC65 - Operation User: verify Vendor Config menu access and full module va
   );
 });
 
-test('TC66 - Business User: verify the Vendor Config menu is not displayed @regression', async ({ page, loginPage, richReport }) => {
+test('TC66 - Business User: verify the Vendor Config menu is not displayed @smoke', async ({ page, loginPage, richReport }) => {
   richReport.scenario(
     'Verify that a Business user can log in and that the Vendor Config menu is not displayed in the left ' +
       'navigation panel, since this role has no access to that module.',

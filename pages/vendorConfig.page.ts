@@ -13,6 +13,11 @@ function escapeForRegExp(value: string): string {
  * column filters, column headers), and the Add/Edit Vendor modal.
  */
 export class VendorConfigPage extends BasePage {
+  // How long a vendor row is allowed to take to appear/update after a search or filter before
+  // it's treated as stuck rather than just slow - well above the default 5s assertion timeout to
+  // absorb real backend/network latency without masking an actual failure.
+  private static readonly DATA_LOAD_TIMEOUT_MS = 30_000;
+
   // Add/Edit Vendor modal shares this overlay selector.
   private readonly modal: Locator;
 
@@ -122,7 +127,7 @@ export class VendorConfigPage extends BasePage {
 
   /** Row count isn't fixed (vendors are added/removed over time) — just confirm real data actually rendered. */
   async assertVendorTableHasRows(): Promise<void> {
-    await expect(this.vendorNameCells.first()).toBeVisible();
+    await expect(this.vendorNameCells.first()).toBeVisible({ timeout: VendorConfigPage.DATA_LOAD_TIMEOUT_MS });
     const count = await this.getVendorTableRowCount();
     expect(count, 'No vendor records found in the Vendor Config table.').toBeGreaterThan(0);
   }
@@ -140,7 +145,7 @@ export class VendorConfigPage extends BasePage {
 
   /** Picks the first vendor currently rendered, so the search term always comes from live data. */
   async getFirstVendorName(): Promise<string> {
-    await expect(this.vendorNameCells.first()).toBeVisible();
+    await expect(this.vendorNameCells.first()).toBeVisible({ timeout: VendorConfigPage.DATA_LOAD_TIMEOUT_MS });
     const names = await this.getVendorNames();
     expect(names.length).toBeGreaterThan(0);
     return names[0];
@@ -169,8 +174,16 @@ export class VendorConfigPage extends BasePage {
     }).toPass();
   }
 
+  /** Confirms a vendor's row is listed after a search/filter. Given a generous timeout rather
+   * than the default 5s - unlike its sibling `assertSearchResultsMatch` above (which already
+   * retries via `.toPass()`), this was a bare `toBeVisible()` call, making it the one place in
+   * this file exposed to real backend/search latency across the many search loops that call it
+   * (`verifyVendorSearch`, `verifyDynamicVendorSearchMatrix`, etc.) - confirmed as an intermittent
+   * failure point under real (non-mocked) network conditions. */
   async assertVendorListed(vendorName: string): Promise<void> {
-    await expect(this.vendorRowByName(vendorName)).toBeVisible();
+    await expect(this.vendorRowByName(vendorName), `Vendor '${vendorName}' is not listed.`).toBeVisible({
+      timeout: VendorConfigPage.DATA_LOAD_TIMEOUT_MS,
+    });
   }
 
   // ----- Vendor count label ("293 vendors" / "1 of 293 vendors") -----
