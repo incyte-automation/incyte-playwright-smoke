@@ -105,6 +105,13 @@ export class TargetListsPage extends BasePage {
     await expect(this.page.getByText('Target List Sent & PLD Received'), 'Target Lists page did not load.').toBeVisible();
   }
 
+  /** Waits for the "Most recent activity" grid - the page's initial vendor/brand/indication
+   * summary - to render, so callers don't read vendor names (e.g. via `getVendorSummaryNames()`)
+   * before the page's data has actually loaded. */
+  async waitForVendorSummaryLoaded(): Promise<void> {
+    await expect(this.mostRecentActivityRows().first(), 'Most recent activity grid did not render.').toBeVisible({ timeout: WAIT_TIMEOUT });
+  }
+
   // ----- "Most recent activity" grid -----
 
   private mostRecentActivityTable(): Locator {

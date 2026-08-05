@@ -1,6 +1,11 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { BasePage } from './base.page';
 
+/** Escapes regex metacharacters in a literal string being turned into a match pattern. */
+function toExactCaseInsensitivePattern(literal: string): RegExp {
+  return new RegExp(`^${literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+}
+
 /** Sidebar links every authenticated role sees, regardless of permission tier. */
 export const BASE_NAV_ITEMS = ['Operations Home', 'Tactics', 'Target Lists', 'Engagement Report', 'Error Report'] as const;
 
@@ -82,6 +87,30 @@ export class OperationHomePage extends BasePage {
   async getWelcomeMessageText(): Promise<string> {
     await expect(this.welcomeHeading).toBeVisible();
     return (await this.welcomeHeading.innerText()).trim();
+  }
+
+  // ----- Home Dashboard / Admin Overview sections, by label -----
+
+  /**
+   * Locates any Home Dashboard section or Admin Overview widget by its exact label, matched
+   * case-insensitively - the app renders several labels in sentence case (e.g. "End-to-end
+   * pipeline") while callers pass their own casing (e.g. "End-to-end Pipeline"). Scoped to
+   * `<main>` so a sidebar link (e.g. "Vendor Onboarding Form") is never mistaken for a
+   * similarly-worded dashboard widget (e.g. "Vendor Onboarding").
+   */
+  private homeSectionLocator(label: string): Locator {
+    return this.page.locator('main').getByText(toExactCaseInsensitivePattern(label)).first();
+  }
+
+  /** Confirms a Home Dashboard section or Admin Overview widget (identified by its label) is visible. */
+  async assertHomeSectionVisible(label: string): Promise<void> {
+    await expect(this.homeSectionLocator(label), `Home section '${label}' is not visible.`).toBeVisible();
+  }
+
+  /** Confirms a Home Dashboard section or Admin Overview widget is not present at all for a role
+   * that shouldn't see it - not merely hidden, but absent from the DOM. */
+  async assertHomeSectionNotPresent(label: string): Promise<void> {
+    await expect(this.homeSectionLocator(label), `Home section '${label}' should NOT be visible.`).toHaveCount(0);
   }
 
   // ----- Sidebar navigation -----
@@ -371,6 +400,11 @@ export class OperationHomePage extends BasePage {
 
   async isAdminOverviewVisible(): Promise<boolean> {
     return this.adminOverviewHeading.isVisible().catch(() => false);
+  }
+
+  /** The Admin overview section header - Admin tier only. */
+  async assertAdminOverviewVisible(): Promise<void> {
+    await expect(this.adminOverviewHeading, 'Admin overview heading is not visible.').toBeVisible();
   }
 
   async assertAdminOverview(): Promise<string[]> {

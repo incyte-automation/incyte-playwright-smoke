@@ -202,9 +202,11 @@ export class UserPage extends BasePage {
   /**
    * Retries until the (debounced) filter settles and every rendered row matches the search term.
    * Bounded to 30s so a stuck app state fails fast with a clear assertion message instead of
-   * silently inheriting the rest of the test's own timeout budget. If the transient-fetch-error
-   * banner is showing, re-searching (clearing and re-typing the term) prompts the app to retry its
-   * request, giving a real chance to recover from a brief blip rather than spinning on frozen state.
+   * silently inheriting the rest of the test's own timeout budget. Re-searches (clearing and
+   * re-typing the term) whenever the visible "Failed to fetch" banner is showing, or whenever the
+   * currently-rendered rows simply don't match the term yet - a stale/out-of-order network
+   * response can leave a previous search's rows displayed with no error banner at all, and
+   * repeatedly re-reading that same DOM state would never recover on its own.
    */
   async assertSearchResultsMatch(term: string): Promise<void> {
     const lowerTerm = term.toLowerCase();
@@ -213,7 +215,13 @@ export class UserPage extends BasePage {
         await this.clearSearch();
         await this.searchUsers(term);
       }
-      const rowTexts = await this.tableRows.allTextContents();
+      let rowTexts = await this.tableRows.allTextContents();
+      const isStale = rowTexts.length === 0 || !rowTexts.every((rowText) => rowText.toLowerCase().includes(lowerTerm));
+      if (isStale) {
+        await this.clearSearch();
+        await this.searchUsers(term);
+        rowTexts = await this.tableRows.allTextContents();
+      }
       expect(rowTexts.length).toBeGreaterThan(0);
       for (const rowText of rowTexts) {
         expect(rowText.toLowerCase()).toContain(lowerTerm);

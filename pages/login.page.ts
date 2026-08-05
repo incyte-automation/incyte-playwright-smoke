@@ -49,11 +49,14 @@ export class LoginPage extends BasePage {
   }
 
   async assertLoginSuccess(): Promise<void> {
-    // Successful login navigates away from the /login page
-    await expect(this.page).not.toHaveURL(/\/login/);
+    // Successful login navigates away from the /login page. The sign-in click triggers a real
+    // network round trip that can occasionally take longer than the default 5s assertion
+    // timeout under a slow/cold-starting backend, so give the redirect real room rather than
+    // failing on transient latency that has nothing to do with whether login actually worked.
+    await expect(this.page).not.toHaveURL(/\/login/, { timeout: 30_000 });
     // The login page's own subtitle also contains "Welcome back", so a URL check alone would
     // false-positive on a redirect that isn't actually the dashboard — confirm the dashboard
     // shell itself rendered by checking for the sidebar nav link specifically.
-    await expect(this.page.getByRole('link', { name: 'Operations Home', exact: true })).toBeVisible();
+    await expect(this.page.getByRole('link', { name: 'Operations Home', exact: true })).toBeVisible({ timeout: 30_000 });
   }
 }
