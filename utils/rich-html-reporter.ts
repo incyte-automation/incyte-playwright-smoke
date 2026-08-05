@@ -338,6 +338,30 @@ function renderSection(section: RichReportSection): string {
       </div>`;
   }
 
+  if (section.type === 'roleMatrix') {
+    const rows = section.rows
+      .map((row) => {
+        const statusClass = row.status === 'PASS' ? 'passed' : row.status === 'FAIL' ? 'failed' : 'na';
+        return `
+          <tr>
+            <td>${escapeHtml(row.role)}</td>
+            <td>${escapeHtml(row.scenario)}</td>
+            <td><span class="pill ${statusClass}">${escapeHtml(row.status)}</span></td>
+            <td>${escapeHtml(row.details)}</td>
+          </tr>`;
+      })
+      .join('');
+
+    return `
+      <div class="panel role-matrix">
+        <div class="block-label">Role-Based Scenario Results</div>
+        <table class="comparison-table">
+          <thead><tr><th>Role</th><th>Scenario</th><th>Status</th><th>Details</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
   const isSuccess = section.status === 'success';
   const fieldRows = Object.entries(section.fields)
     .map(
@@ -407,6 +431,7 @@ const PAGE_STYLES = `
   .pill { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 11px; border-radius: 999px; }
   .pill.passed { background: var(--pass-bg); color: var(--pass-ink); }
   .pill.failed, .pill.timedOut { background: var(--fail-bg); color: var(--fail-ink); }
+  .pill.na { background: var(--line); color: var(--ink-faint); }
   .badge { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--line); color: var(--ink-soft); text-transform: capitalize; }
   .back-link { color: var(--ink-faint); font-size: 13px; text-decoration: none; font-weight: 500; }
   .back-link:hover { color: var(--accent); }

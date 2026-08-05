@@ -3,7 +3,8 @@ import { test, expect } from '../fixtures/page-fixtures';
 import { EXPECTED_ROLE_OPTIONS, EXPECTED_USER_TABLE_COLUMNS, DEFAULT_ROLE } from '../pages/user.page';
 import type { UserPage, UserRole } from '../pages/user.page';
 import type { LoginPage } from '../pages/login.page';
-import type { OperationHomePage } from '../pages/operationHome.page';
+import { BRAND_WIDGETS } from '../pages/operationHome.page';
+import type { OperationHomePage, BrandWidget } from '../pages/operationHome.page';
 import type { TacticsPage } from '../pages/tactics.page';
 import type { TargetListsPage } from '../pages/targetLists.page';
 import type { VendorConfigPage } from '../pages/vendorConfig.page';
@@ -708,8 +709,8 @@ const BUSINESS_USER: RoleUser = {
 
 // Home Dashboard section / Admin Overview widget labels, exactly as named in the requirement. The
 // app itself renders several of these in sentence case ("End-to-end pipeline", "Admin overview",
-// "Users & roles", ...) - OperationHomePage.assertHomeSectionVisible/NotPresent match
-// case-insensitively, so these verify the label itself rather than its typographic casing.
+// "Users & roles", ...) - assertHomeSectionsVisible/NotPresent below dispatch on these constants
+// by identity, so the casing here is just for readability and never compared against DOM text.
 const LIVE_TACTICS_BY_BRAND = 'Live Tactics by Brand';
 const RECENT_TARGET_LISTS_BY_BRAND = 'Recent Target Lists by Brand';
 const RECENT_DATA_INGESTION = 'Recent Data Ingestion by Brand and Vendor';
@@ -754,13 +755,36 @@ async function withFetchErrorRetry(page: Page, run: () => Promise<void>): Promis
 
 async function assertHomeSectionsVisible(operationHomePage: OperationHomePage, labels: string[]): Promise<void> {
   for (const label of labels) {
-    await operationHomePage.assertHomeSectionVisible(label);
+    if ((BRAND_WIDGETS as readonly string[]).includes(label)) {
+      expect(await operationHomePage.isBrandWidgetVisible(label as BrandWidget), `'${label}' widget is not visible.`).toBe(true);
+    } else if (label === END_TO_END_PIPELINE) {
+      await operationHomePage.assertPipelineVisible();
+    } else if (label === NEEDS_ATTENTION) {
+      expect(await operationHomePage.isNeedsAttentionVisible(), `'${label}' section is not visible.`).toBe(true);
+    } else if (label === ACTIVE_TACTICS) {
+      await operationHomePage.assertActiveTacticsTable();
+    } else if (label === ADMIN_OVERVIEW || ADMIN_ONLY_WIDGETS.includes(label)) {
+      // Admin-only widgets render inside the Admin Overview section - OperationHomePage's current
+      // API checks the section as a whole (assertAdminOverview() already verifies all 4 named
+      // panels individually), there's no separate per-widget locator.
+      await operationHomePage.assertAdminOverview();
+    } else {
+      throw new Error(`Unrecognized home section label: '${label}'`);
+    }
   }
 }
 
 async function assertHomeSectionsNotPresent(operationHomePage: OperationHomePage, labels: string[]): Promise<void> {
   for (const label of labels) {
-    await operationHomePage.assertHomeSectionNotPresent(label);
+    if ((BRAND_WIDGETS as readonly string[]).includes(label)) {
+      expect(await operationHomePage.isBrandWidgetVisible(label as BrandWidget), `'${label}' widget should not be visible.`).toBe(false);
+    } else if (label === NEEDS_ATTENTION) {
+      expect(await operationHomePage.isNeedsAttentionVisible(), `'${label}' section should not be visible.`).toBe(false);
+    } else if (label === ADMIN_OVERVIEW || ADMIN_ONLY_WIDGETS.includes(label)) {
+      expect(await operationHomePage.isAdminOverviewVisible(), `'${label}' should not be visible.`).toBe(false);
+    } else {
+      throw new Error(`Unrecognized home section label: '${label}'`);
+    }
   }
 }
 
@@ -867,7 +891,7 @@ async function verifyTargetListsPageForRole(page: Page, richReport: RichReport, 
   await withFetchErrorRetry(page, () =>
     test.step('Target List: page opens and the vendor list is populated', async () => {
       await targetListsPage.goto();
-      await targetListsPage.waitForVendorSummaryLoaded();
+      await targetListsPage.assertPageLoaded();
       const vendorNames = await targetListsPage.getVendorSummaryNames();
       expect(vendorNames.length, 'Target List: no vendors are listed.').toBeGreaterThan(0);
       await targetListsPage.assertNoApplicationError('Target List');
@@ -1109,7 +1133,7 @@ test('TC72 - Role-based smoke: Admin user home dashboard, admin overview, and ev
   });
 
   await test.step('Scroll to the Admin Overview section and verify its admin-only widgets', async () => {
-    await operationHomePage.assertAdminOverviewVisible();
+    await operationHomePage.assertAdminOverview();
     await assertHomeSectionsVisible(operationHomePage, ADMIN_ONLY_WIDGETS);
 
     richReport.list('Admin Home - Admin Overview Widgets Verified', ADMIN_ONLY_WIDGETS);
