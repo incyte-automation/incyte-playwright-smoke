@@ -1,8 +1,6 @@
 # Dependencies
 node_modules/
 
-# Environments
-.env
 
 # Ignore local settings and other sensitive files
 local.settings.json
@@ -18,3 +16,7 @@ local.settings.json
 *.log
 
 reports/
+
+#.env files
+.env
+

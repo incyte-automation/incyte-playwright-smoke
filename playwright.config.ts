@@ -29,6 +29,7 @@ const TEST_FILE_ORDER = [
   'vendor-config.spec.ts',
   'vendor_onboarding_form.spec.ts',
   'data_ingestion.spec.ts',
+  'EngagementReport.spec.ts',
   'Error.spec.ts',
   'user.spec.ts',
   'roles-permissions.spec.ts',

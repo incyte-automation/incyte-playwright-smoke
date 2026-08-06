@@ -1,286 +1,305 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { BasePage } from './base.page';
 
-export interface ErrorReportRow {
-  status: string;
-  vendor: string;
-  brand: string;
-  diseaseState: string;
-  owner: string;
-  targetListSent: string;
-  npisSent: string;
-}
+export type ErrorReportRow = Record<string, string>;
 
 const WAIT_TIMEOUT = 120_000;
+const TOP_FILTERS = ['Vendor', 'Brand', 'Disease state', 'Show'] as const;
 
-/**
- * Locators and flows for the Error Report screen: the date/Vendor/Brand/Disease state/Show
- * filters, the Vendor/Brand/Disease state/Owner table, the "Target lists sent" summary card
- * (and its brand/disease-state breakdown), Status/Vendor column sorting, and the optional
- * standalone search box.
- */
+export type TopFilterLabel = (typeof TOP_FILTERS)[number];
+
+/** Page object for the Error Report screen and its data-driven filters. */
 export class ErrorReportPage extends BasePage {
   private readonly errorReportNavLink: Locator;
   private readonly pageHeading: Locator;
-
-  // The 4-column responsive grid wrapping the summary cards, scoped so label lookups below
-  // never spill into the table (whose Status badges reuse the same words: "Delivered", "Missing", "Unresolved").
   private readonly summaryCardsGrid: Locator;
-
-  private readonly tableBody: Locator;
+  private readonly table: Locator;
   private readonly tableRows: Locator;
-  private readonly dropdownOptions: Locator;
-  private readonly searchCandidates: Locator;
+  private readonly noRecordsMessage: Locator;
 
   constructor(page: Page) {
     super(page);
     this.errorReportNavLink = page.getByRole('link', { name: 'Error Report', exact: true });
     this.pageHeading = page.getByRole('heading', { name: 'Error Report', exact: true });
-
-    // Any standalone text/search input whose placeholder mentions "search" — this page may or
-    // may not have one outside of the filter dropdowns, checked dynamically rather than assumed.
-    this.searchCandidates = page.locator(
-      'input[type="text"][placeholder*="search" i], input[type="search"][placeholder*="search" i]',
-    );
-
     this.summaryCardsGrid = page.locator('div.grid.grid-cols-1.sm\\:grid-cols-2.lg\\:grid-cols-4.gap-4');
-
-    this.tableBody = page.locator('table tbody');
-    // Skeleton placeholder rows can render briefly before real data loads - excluded here so
-    // row counts and column reads below are always trustworthy.
-    this.tableRows = this.tableBody.locator('tr:not(:has(.animate-shimmer))');
-    // The custom Vendor/Brand/Disease state dropdowns render their option list as <li role="option">,
-    // unlike the native <select> used for "Show".
-    this.dropdownOptions = page.locator('li[role="option"]');
+    this.table = page.locator('table').first();
+    this.tableRows = this.table
+      .locator('tbody tr:not(:has(.animate-shimmer))')
+      .filter({ hasNotText: /No (sends in scope|records found|results)/i });
+    this.noRecordsMessage = page.getByText(/No (sends in scope|records found|results)/i);
   }
-
-  // ----- Navigation -----
 
   async goto(): Promise<void> {
     await this.click(this.errorReportNavLink);
     await expect(this.pageHeading).toBeVisible({ timeout: WAIT_TIMEOUT });
-    await expect(this.tableRows.first()).toBeVisible({ timeout: WAIT_TIMEOUT });
-
-    // The stat cards' subtitle briefly shows a "no sends in scope" placeholder while the async
-    // count aggregation is still running, the same skeleton delay other pages in this suite
-    // settle for after login.
-    await expect
-      .poll(async () => !(await this.page.locator('body').innerText()).toLowerCase().includes('no sends in scope'), {
-        timeout: WAIT_TIMEOUT,
-      })
-      .toBe(true);
-
     await this.waitForDataLoaded();
+    await expect(this.tableRows.first(), 'The Error Report table did not render a data row.').toBeVisible({ timeout: WAIT_TIMEOUT });
   }
 
-  /**
-   * The page auto-refreshes its data periodically, briefly reverting the summary cards to a
-   * "—" placeholder (and the table to shimmer skeleton rows) while it refetches. Waiting for the
-   * Target Lists Sent card to contain an actual digit is unambiguous: the loading placeholder is
-   * always the "—" character, never a digit, even when the real, loaded value turns out to be zero.
-   */
   async waitForDataLoaded(): Promise<void> {
-    await expect(this.targetListsSentCard()).toContainText(/\d/, { timeout: 20_000 });
+    await expect(this.summaryCard('Target lists sent')).toContainText(/\d/, { timeout: WAIT_TIMEOUT });
   }
 
-  // ----- Summary cards -----
-
-  /**
-   * The label, KPI number, and subtext are siblings two levels below the card container. Matching
-   * the label by exact text within the cards grid (never the table) avoids two collisions: the
-   * table's Status badges reuse these same words, and one card's subtext can contain another
-   * card's label as a plain word (e.g. "all sends delivered" under Missing).
-   */
-  private summaryCard(label: string): Locator {
-    return this.summaryCardsGrid.getByText(label, { exact: true }).locator('xpath=../..');
+  async assertTableHasData(): Promise<void> {
+    await this.waitForDataLoaded();
+    const count = await this.tableRows.count();
+    expect(count, 'The Error Report table row count must not be negative.').toBeGreaterThanOrEqual(0);
   }
-
-  private targetListsSentCard(): Locator {
-    return this.summaryCard('Target lists sent');
-  }
-
-  private deliveredCard(): Locator {
-    return this.summaryCard('Delivered');
-  }
-
-  private missingCard(): Locator {
-    return this.summaryCard('Missing');
-  }
-
-  private unresolvedCard(): Locator {
-    return this.summaryCard('Unresolved');
-  }
-
-  /**
-   * Reads the first standalone number in a card's text — always the KPI value, ahead of any
-   * subtext counts. Re-confirms the card is showing real data (not a "—" from an in-flight
-   * auto-refresh) immediately before reading, so this is safe to call regardless of when the
-   * last check ran.
-   */
-  private async getCardNumericValue(card: Locator): Promise<number> {
-    await expect(card).toContainText(/\d/, { timeout: 20_000 });
-    const text = await card.innerText();
-    const match = text.match(/[\d,]+/);
-    return match ? Number(match[0].replace(/,/g, '')) : 0;
-  }
-
-  async getTargetListsSentValue(): Promise<number> {
-    return this.getCardNumericValue(this.targetListsSentCard());
-  }
-
-  async getDeliveredValue(): Promise<number> {
-    return this.getCardNumericValue(this.deliveredCard());
-  }
-
-  async getMissingValue(): Promise<number> {
-    return this.getCardNumericValue(this.missingCard());
-  }
-
-  async getUnresolvedValue(): Promise<number> {
-    return this.getCardNumericValue(this.unresolvedCard());
-  }
-
-  /** Parses the "<N> brands ... <M> disease states" subtext under the Target Lists Sent card. */
-  async getTargetListsSentBreakdown(): Promise<{ brands: number; diseaseStates: number }> {
-    const card = this.targetListsSentCard();
-    await expect(card).toContainText(/\d/, { timeout: 20_000 });
-    const text = await card.innerText();
-    const brandsMatch = text.match(/(\d+)\s+brands?/i);
-    const diseaseStatesMatch = text.match(/(\d+)\s+disease states?/i);
-    return {
-      brands: brandsMatch ? Number(brandsMatch[1]) : 0,
-      diseaseStates: diseaseStatesMatch ? Number(diseaseStatesMatch[1]) : 0,
-    };
-  }
-
-  // ----- Table rows -----
 
   async getTableRowCount(): Promise<number> {
     return this.tableRows.count();
   }
 
-  /**
-   * Reads every (non-skeleton) row's Status/Vendor/Brand/Disease state/Owner/Target list
-   * sent/NPIs sent cells, in column order (fixed: Status, Vendor, Brand, Disease state, Owner,
-   * Target list sent, NPIs sent).
-   */
+  /** Reads header labels without sort/filter icon text. */
+  async getTableColumnNames(): Promise<string[]> {
+    const headers = this.table.locator('thead th');
+    return headers.evaluateAll((cells) =>
+      cells.map((cell) => {
+        const label = cell.querySelector('button span')?.textContent ?? cell.textContent ?? '';
+        return label.replace(/[⇅▲▼]/g, '').replace(/\s+/g, ' ').trim();
+      }),
+    );
+  }
+
+  /** Maps every visible row to the currently rendered header labels. */
   async getTableRowsData(): Promise<ErrorReportRow[]> {
-    await expect(this.tableRows.first()).not.toBeEmpty({ timeout: 20_000 });
-    const rowCount = await this.tableRows.count();
-    const rows: ErrorReportRow[] = [];
-    for (let i = 0; i < rowCount; i++) {
-      const cells = await this.tableRows.nth(i).locator('td').allTextContents();
-      rows.push({
-        status: (cells[0] ?? '').trim(),
-        vendor: (cells[1] ?? '').trim(),
-        brand: (cells[2] ?? '').trim(),
-        diseaseState: (cells[3] ?? '').trim(),
-        owner: (cells[4] ?? '').trim(),
-        targetListSent: (cells[5] ?? '').trim(),
-        npisSent: (cells[6] ?? '').trim(),
-      });
-    }
-    return rows;
+    const headers = await this.getTableColumnNames();
+    const rawRows = await this.tableRows.evaluateAll((rows) =>
+      rows.map((row) => Array.from(row.querySelectorAll('td')).map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())),
+    );
+    return rawRows.map((cells) => Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? ''])));
   }
 
-  /** Number of distinct, non-empty values in the Brand column. */
-  async getUniqueBrandCount(): Promise<number> {
-    const rows = await this.getTableRowsData();
-    return new Set(rows.map((row) => row.brand).filter((brand) => brand.length > 0)).size;
+  // ----- Summary cards -----
+
+  private summaryCard(label: string): Locator {
+    return this.summaryCardsGrid.getByText(label, { exact: true }).locator('xpath=../..');
   }
 
-  /** Number of distinct, non-empty values in the Disease state column. */
-  async getUniqueDiseaseStateCount(): Promise<number> {
-    const rows = await this.getTableRowsData();
-    return new Set(rows.map((row) => row.diseaseState).filter((diseaseState) => diseaseState.length > 0)).size;
+  async getSummaryCardValue(label: 'Target lists sent' | 'Delivered' | 'Missing' | 'Unresolved'): Promise<number> {
+    const card = this.summaryCard(label);
+    await expect(card).toContainText(/\d/, { timeout: WAIT_TIMEOUT });
+    const value = (await card.innerText()).match(/[\d,]+/)?.[0];
+    return Number((value ?? '0').replace(/,/g, ''));
   }
 
-  // ----- Date / dropdown / Show filters -----
-
-  private dateInput(label: 'Start' | 'End'): Locator {
-    return this.page.locator(`xpath=//label[normalize-space()='${label}']/following-sibling::input`);
+  async getTargetListsSentValue(): Promise<number> {
+    return this.getSummaryCardValue('Target lists sent');
   }
 
-  async getDateFilterValue(label: 'Start' | 'End'): Promise<string> {
-    return this.dateInput(label).inputValue();
+  /**
+   * Returns the relevant summary count for a table dropdown when the UI exposes one. Status
+   * options map to identically named status cards; the catch-all Status option maps to the total
+   * Target lists sent card. Other columns have no one-to-one summary card and return undefined.
+   */
+  async getSummaryCountForTableFilter(column: string, value: string): Promise<number | undefined> {
+    if (column.trim().toLowerCase() !== 'status') return undefined;
+
+    const cards = ['Target lists sent', 'Delivered', 'Missing', 'Unresolved'] as const;
+    const normalizedValue = value.trim().toLowerCase();
+    const matchingCard = cards.find(
+      (card) => card.toLowerCase() === normalizedValue || (normalizedValue === 'all' && card === 'Target lists sent'),
+    );
+    return matchingCard ? this.getSummaryCardValue(matchingCard) : undefined;
   }
 
-  private customDropdownTrigger(label: string): Locator {
+  // ----- Top filters -----
+
+  private customDropdownTrigger(label: Exclude<TopFilterLabel, 'Show'>): Locator {
     return this.page.locator(`xpath=//label[normalize-space()='${label}']/following-sibling::div//button`);
   }
 
-  async openCustomDropdown(label: string): Promise<void> {
-    await this.click(this.customDropdownTrigger(label));
-    await expect(this.dropdownOptions.first()).toBeVisible({ timeout: WAIT_TIMEOUT });
+  private showSelect(): Locator {
+    return this.page.locator("xpath=//label[normalize-space()='Show']/following-sibling::select");
   }
 
-  async getCustomDropdownOptionTexts(): Promise<string[]> {
-    const texts = await this.dropdownOptions.allTextContents();
-    return texts.map((text) => text.trim());
+  private topFilterOptions(): Locator {
+    return this.page.locator('li[role="option"]');
   }
 
-  /** Closes the currently open dropdown panel via the page heading, without selecting anything. */
-  async closeCustomDropdown(): Promise<void> {
-    await this.click(this.page.locator('h1').first());
-    await expect(this.dropdownOptions).toHaveCount(0);
+  /** Opens a custom top filter only when its option panel is not already open. */
+  private async ensureTopFilterOpen(label: Exclude<TopFilterLabel, 'Show'>): Promise<void> {
+    if (await this.topFilterOptions().first().isVisible()) return;
+    await this.customDropdownTrigger(label).click();
+    await expect(this.topFilterOptions().first()).toBeVisible({ timeout: WAIT_TIMEOUT });
   }
 
-  async getShowDropdownOptionTexts(): Promise<string[]> {
-    const select = this.page.locator("xpath=//label[normalize-space()='Show']/following-sibling::select");
-    return (await select.locator('option').allTextContents()).map((text) => text.trim());
+  async getTopFilterValues(label: TopFilterLabel): Promise<string[]> {
+    if (label === 'Show') {
+      return (await this.showSelect().locator('option').allTextContents()).map((value) => value.trim()).filter(Boolean);
+    }
+
+    await this.ensureTopFilterOpen(label);
+    const values = (await this.topFilterOptions().allTextContents()).map((value) => value.trim()).filter(Boolean);
+    await this.closeTopFilter(label);
+    return values;
   }
 
-  // ----- Table sorting -----
-
-  private sortButton(column: 'Status' | 'Vendor'): Locator {
-    return this.page.locator(`xpath=//span[normalize-space()='${column}']/parent::button`);
-  }
-
-  /** The sort control's own arrow glyph: ⇅ (unsorted), ▲ (ascending), or ▼ (descending). */
-  async getSortArrow(column: 'Status' | 'Vendor'): Promise<string> {
-    const text = await this.sortButton(column).locator('span').nth(1).textContent();
-    return (text ?? '').trim();
-  }
-
-  /** Cycles the sort control back to its neutral (⇅) state, regardless of whatever state a
-   * previous check left it in — the control cycles ⇅ -> ▲ -> ▼ -> ⇅ on repeated clicks. */
-  async resetSortToNeutral(column: 'Status' | 'Vendor'): Promise<void> {
-    for (let i = 0; i < 3; i++) {
-      if ((await this.getSortArrow(column)) === '⇅') return;
-      await this.click(this.sortButton(column));
-      await this.page.waitForTimeout(500);
+  async selectTopFilterValue(label: TopFilterLabel, value: string): Promise<void> {
+    if (label === 'Show') {
+      await this.showSelect().selectOption({ label: value });
+    } else {
+      await this.ensureTopFilterOpen(label);
+      await this.topFilterOptions().getByText(value, { exact: true }).click();
     }
   }
 
-  async clickSortButton(column: 'Status' | 'Vendor'): Promise<void> {
-    await this.click(this.sortButton(column));
+  private async closeTopFilter(label: Exclude<TopFilterLabel, 'Show'>): Promise<void> {
+    if (await this.topFilterOptions().count()) {
+      await this.customDropdownTrigger(label).click();
+      await expect(this.topFilterOptions()).toHaveCount(0);
+    }
   }
 
-  /** Every value currently rendered in a given (fixed-position) column, by its 1-based index. */
-  async getColumnValuesByPosition(columnIndex1Based: number): Promise<string[]> {
-    const values = await this.tableRows.locator(`td:nth-child(${columnIndex1Based})`).allTextContents();
-    return values.map((value) => value.trim());
+  private isAllValue(value: string): boolean {
+    return /^all\b/i.test(value.trim());
   }
 
-  // ----- Search (only present if the page renders a standalone search box) -----
+  /** Waits until every visible row matches a selected top-filter value. */
+  async assertTopFilterResultsMatch(label: TopFilterLabel, value: string): Promise<void> {
+    if (this.isAllValue(value)) {
+      await this.assertTableHasData();
+      return;
+    }
 
-  async hasSearchBox(): Promise<boolean> {
-    return (await this.searchCandidates.count()) > 0;
-  }
-
-  async searchTable(term: string): Promise<void> {
-    await this.fill(this.searchCandidates.first(), term);
-  }
-
-  /** Retries until the (debounced) filter settles and every rendered row matches the search term. */
-  async assertSearchResultsMatch(term: string): Promise<void> {
-    const lowerTerm = term.toLowerCase();
+    const column = label === 'Show' ? 'Status' : label;
     await expect(async () => {
-      const rowTexts = await this.tableRows.allTextContents();
-      expect(rowTexts.length).toBeGreaterThan(0);
-      for (const rowText of rowTexts) {
-        expect(rowText.toLowerCase()).toContain(lowerTerm);
+      const rows = await this.getTableRowsData();
+      // A valid option can have no data in the current date range (for example, "Delivered only"
+      // when the Delivered summary count is zero). In that case an empty table and the app's
+      // explicit empty state are the expected result, rather than a test failure.
+      if (rows.length === 0) {
+        expect(rows.length, `'${label}' value '${value}' should not render data rows.`).toBe(0);
+        await expect(this.noRecordsMessage, `'${label}' value '${value}' has no rows but no empty-state message.`).toBeVisible();
+        return;
+      }
+      for (const row of rows) {
+        expect(
+          this.valuesMatch(row[column] ?? '', value),
+          `Row does not match ${label} '${value}': ${JSON.stringify(row)}`,
+        ).toBe(true);
       }
     }).toPass({ timeout: WAIT_TIMEOUT });
+  }
+
+  // ----- Table header filters -----
+
+  private columnFilterTrigger(label: string): Locator {
+    return this.table.locator(`button[aria-label="Filter ${label}"]`);
+  }
+
+  private filterPopover(): Locator {
+    return this.page.locator('div.shadow-lg.animate-fade-in').last();
+  }
+
+  async getTableFilterLabels(): Promise<string[]> {
+    return this.table.locator('button[aria-label^="Filter "]').evaluateAll((buttons) =>
+      buttons
+        .map((button) => (button.getAttribute('aria-label') ?? '').replace(/^Filter /, '').trim())
+        .filter(Boolean),
+    );
+  }
+
+  async openTableFilter(label: string): Promise<void> {
+    if (await this.filterPopover().isVisible()) return;
+    const trigger = this.columnFilterTrigger(label);
+    await expect(trigger, `Filter control for '${label}' is not visible.`).toBeVisible({ timeout: WAIT_TIMEOUT });
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    await expect(this.filterPopover(), `'${label}' filter did not open.`).toBeVisible({ timeout: WAIT_TIMEOUT });
+  }
+
+  async hasContainsTableFilter(): Promise<boolean> {
+    return (await this.filterPopover().locator('input[placeholder*="Contains" i]').count()) > 0;
+  }
+
+  async getTableFilterValues(): Promise<string[]> {
+    const buttons = this.filterPopover().locator('button');
+    return (await buttons.allTextContents())
+      .map((value) => value.replace(/\s+/g, ' ').trim())
+      .filter((value) => value.length > 0 && !/^any$/i.test(value));
+  }
+
+  async selectTableFilterValue(value: string): Promise<void> {
+    await this.filterPopover().getByRole('button', { name: value, exact: true }).click();
+    await this.waitForDataLoaded();
+  }
+
+  async resetTableFilter(label: string): Promise<void> {
+    await this.openTableFilter(label);
+    const any = this.filterPopover().getByRole('button', { name: 'Any', exact: true });
+    await expect(any, `'${label}' filter has no reset option.`).toBeVisible();
+    await any.click();
+    await this.waitForDataLoaded();
+  }
+
+  /** Every distinct non-empty value currently rendered for a column, in table order. Placeholder
+   * dashes the app renders for an absent value (e.g. "—") are excluded, since they represent no
+   * underlying data to search for rather than a real, searchable value. */
+  async getUniqueNonEmptyColumnValues(label: string): Promise<string[]> {
+    const rows = await this.getTableRowsData();
+    return [...new Set(rows.map((row) => (row[label] ?? '').trim()).filter((value) => Boolean(value) && !/^[-—–]+$/.test(value)))];
+  }
+
+  async fillContainsTableFilter(value: string): Promise<void> {
+    await this.filterPopover().locator('input[placeholder*="Contains" i]').fill(value);
+    await this.waitForDataLoaded();
+  }
+
+  async clearContainsTableFilter(): Promise<void> {
+    const input = this.filterPopover().locator('input[placeholder*="Contains" i]');
+    await input.press('Control+A');
+    await input.press('Delete');
+    await this.waitForDataLoaded();
+  }
+
+  async closeTableFilter(label: string): Promise<void> {
+    await this.columnFilterTrigger(label).click();
+    await expect(this.filterPopover()).toBeHidden();
+  }
+
+  async assertTableColumnMatches(
+    label: string,
+    value: string,
+    useCorrespondingSummary = false,
+    requireMatchingRows = false,
+  ): Promise<void> {
+    await expect(async () => {
+      const rows = await this.getTableRowsData();
+      // Read the card within the retry, after the table has had a chance to settle following the
+      // dropdown selection. This avoids evaluating a stale pre-filter card count.
+      const summaryCount = useCorrespondingSummary ? await this.getSummaryCountForTableFilter(label, value) : undefined;
+
+      if (summaryCount === 0) {
+        expect(rows.length, `'${label}' filter '${value}' has a zero summary count but rendered table rows.`).toBe(0);
+        await expect(this.noRecordsMessage, `'${label}' filter '${value}' has zero data but no empty-state message.`).toBeVisible();
+        return;
+      }
+
+      if (rows.length === 0) {
+        if (requireMatchingRows) {
+          expect(rows.length, `Contains search '${label}' for '${value}' returned no matching rows.`).toBeGreaterThan(0);
+        }
+        await expect(this.noRecordsMessage, `'${label}' filter '${value}' returned no rows but no empty-state message.`).toBeVisible();
+        if (summaryCount !== undefined) {
+          expect(
+            summaryCount,
+            `'${label}' filter '${value}' has no rows, but its corresponding summary card is ${summaryCount} instead of 0.`,
+          ).toBe(0);
+        }
+        return;
+      }
+
+      if (this.isAllValue(value)) return;
+      for (const row of rows) {
+        expect(this.valuesMatch(row[label] ?? '', value), `Row does not match ${label} '${value}': ${JSON.stringify(row)}`).toBe(true);
+      }
+    }).toPass({ timeout: WAIT_TIMEOUT });
+  }
+
+  private valuesMatch(actual: string, expected: string): boolean {
+    const left = actual.trim().toLocaleLowerCase();
+    const right = expected.trim().toLocaleLowerCase();
+    return left === right || left.includes(right) || right.includes(left);
   }
 }

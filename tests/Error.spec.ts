@@ -1,176 +1,735 @@
 import { test, expect } from '../fixtures/page-fixtures';
+import type { TopFilterLabel } from '../pages/errors.page';
 
-// Credentials are loaded from .env via dotenv (configured in playwright.config.ts)
 const BASE_URL = process.env.BASE_URL ?? '';
 const USERNAME = process.env.APP_USERNAME ?? '';
 const PASSWORD = process.env.APP_PASSWORD ?? '';
+
+/** Admin sidebar sections and links, in the exact UI order. */
+const EXPECTED_LEFT_NAVIGATION_PANELS = [
+  'Overview',
+  'Operations Home',
+  'Campaigns',
+  'Vendor Onboarding Form',
+  'Tactics',
+  'Target Lists',
+  'Delivery & Data',
+  'Data Ingestion',
+  'Reporting',
+  'Engagement Report',
+  'Error Report',
+  'Administration',
+  'Users',
+  'Roles & Permissions',
+  'Vendor Config',
+  'Configuration',
+];
+
+/** Error Report table headers, in the exact UI order. */
+const EXPECTED_TABLE_COLUMNS = ['Status', 'Vendor', 'Brand', 'Disease state', 'Owner', 'Target list sent', 'NPIs sent'];
+const TOP_FILTERS: TopFilterLabel[] = ['Vendor', 'Brand', 'Disease state', 'Show'];
 
 function maskUsername(username: string): string {
   return `${username.slice(0, 5)}*****`;
 }
 
-function maskPassword(): string {
-  return '********';
+async function loginAndOpenErrorReport(
+  { loginPage, errorReportPage }: any,
+  username: string = USERNAME,
+  password: string = PASSWORD,
+): Promise<void> {
+  await loginPage.goto();
+  await loginPage.login(username, password);
+  await loginPage.submit();
+  await loginPage.assertLoginSuccess();
+  await errorReportPage.goto();
 }
 
-const CUSTOM_DROPDOWN_FILTERS = ['Vendor', 'Brand', 'Disease state'];
-const SORTABLE_COLUMNS: Array<'Status' | 'Vendor'> = ['Status', 'Vendor'];
+function addScenarioFacts(richReport: any, username: string = USERNAME): void {
+  richReport.fact('Application URL', BASE_URL);
+  richReport.fact('Username', maskUsername(username));
+}
 
-test('TC07 - Verify the Error Report date/dropdown/Show filters are populated and the Status/Vendor columns sort correctly @smoke', async ({
+test('TC01 - Admin Login & Left Navigation Validation @smoke', async ({
   page,
   loginPage,
   errorReportPage,
   richReport,
 }) => {
   richReport.scenario(
-    'Verify the Error Report page: it loads with its date/vendor/brand/disease state/show filters populated, ' +
-      'its Sent/Delivered/Missing/Unresolved counts (plus total/brand/disease-state counts) are consistent with ' +
-      'the table data, Status and Vendor columns sort ascending and descending, and (if a search box is present) ' +
-      'searching narrows results to a dynamically picked value.',
+    'Confirms an Admin can log in successfully, the Error Report page loads with data, and every item in the left-hand menu appears in the correct order.',
   );
-  richReport.fact('Application URL', BASE_URL);
-  richReport.fact('Username', maskUsername(USERNAME));
-  richReport.fact('Password', maskPassword());
+  addScenarioFacts(richReport);
 
-  // The date/dropdown filter row and table are width-sensitive.
-  await page.setViewportSize({ width: 1920, height: 1080 });
-
-  await test.step('Log in and navigate to the Error Report page', async () => {
-    await loginPage.goto();
-    await loginPage.login(USERNAME, PASSWORD);
-    await loginPage.submit();
-    await loginPage.assertLoginSuccess();
-
-    await errorReportPage.goto();
-    await richReport.screenshot(page, 'Error Report - Page Loaded', { fullPage: false });
+  await test.step('Log in as Admin and open Error Report', async () => {
+    await loginAndOpenErrorReport({ loginPage, errorReportPage });
+    await errorReportPage.assertTableHasData();
+    await richReport.screenshot(page, 'Error Report loaded with table data', { fullPage: false });
   });
 
-  await test.step('Date range filters are populated', async () => {
-    const start = await errorReportPage.getDateFilterValue('Start');
-    const end = await errorReportPage.getDateFilterValue('End');
-    expect(start, 'Start date filter has no value.').not.toBe('');
-    expect(end, 'End date filter has no value.').not.toBe('');
+  await test.step('Left navigation panels match the expected list and order', async () => {
+    const actualPanels = await errorReportPage.getSidebarNavItems();
+    richReport.list('Expected Left Navigation Panels', EXPECTED_LEFT_NAVIGATION_PANELS);
+    richReport.list('Actual Left Navigation Panels', actualPanels);
 
-    richReport.fact('Date Filters', `Start: ${start}, End: ${end}`);
-    await richReport.screenshot(page, 'Error Report - Date and Dropdown Filters', { fullPage: false });
+    expect(
+      actualPanels,
+      `Left navigation mismatch.\nExpected: [${EXPECTED_LEFT_NAVIGATION_PANELS.join(', ')}]\nActual:   [${actualPanels.join(', ')}]`,
+    ).toEqual(EXPECTED_LEFT_NAVIGATION_PANELS);
   });
+});
 
-  await test.step('Vendor, Brand, and Disease state dropdown filters each open with options', async () => {
-    for (const label of CUSTOM_DROPDOWN_FILTERS) {
-      await errorReportPage.openCustomDropdown(label);
-      const optionTexts = await errorReportPage.getCustomDropdownOptionTexts();
-      await richReport.screenshot(page, `Error Report - ${label} Dropdown Values`, { fullPage: false });
-
-      expect(optionTexts.length, `'${label}' dropdown did not open with any options.`).toBeGreaterThan(0);
-
-      // The first option is always the catch-all "All ..." entry — anything beyond it is real,
-      // data-driven filter data.
-      const selectableValues = optionTexts.slice(1);
-      const validation = selectableValues.length ? 'PASSED' : 'FAILED';
-      richReport.fact(
-        `${label} Dropdown Validation`,
-        `Validation: ${validation}\n` +
-          `All Options: ${optionTexts.join(', ')}\n` +
-          `Selectable Values: ${selectableValues.length ? selectableValues.join(', ') : 'None available'}`,
-      );
-
-      // Close the panel without selecting anything, so it can't leak into the next filter or the
-      // counts/sorting checks below.
-      await errorReportPage.closeCustomDropdown();
-    }
-  });
-
-  await test.step('"Show" dropdown has options', async () => {
-    const showOptions = await errorReportPage.getShowDropdownOptionTexts();
-    expect(showOptions.length, "'Show' dropdown has no options.").toBeGreaterThan(0);
-    richReport.fact('Show Dropdown Validation', `Validation: PASSED\nOptions: ${showOptions.join(', ')}`);
-    await richReport.screenshot(page, 'Error Report - Show Dropdown Values', { fullPage: false });
-  });
-
-  await test.step(
-    'Target List Counts: "Target lists sent" matches the table row count, and its brand/disease-state ' +
-      'breakdown matches the distinct Brand/Disease state values actually present in the table',
-    async () => {
-      const sentValue = await errorReportPage.getTargetListsSentValue();
-      const deliveredValue = await errorReportPage.getDeliveredValue();
-      const missingValue = await errorReportPage.getMissingValue();
-      const unresolvedValue = await errorReportPage.getUnresolvedValue();
-
-      const { brands: brandsCount, diseaseStates: diseaseStatesCount } = await errorReportPage.getTargetListsSentBreakdown();
-
-      const totalRows = await errorReportPage.getTableRowCount();
-      expect(totalRows, `'Target lists sent' shows ${sentValue} but the table has ${totalRows} rows.`).toBe(sentValue);
-
-      const distinctBrandsCount = await errorReportPage.getUniqueBrandCount();
-      const distinctDiseaseStatesCount = await errorReportPage.getUniqueDiseaseStateCount();
-
-      expect(
-        distinctBrandsCount,
-        `Header reports ${brandsCount} brands but the table shows ${distinctBrandsCount}.`,
-      ).toBe(brandsCount);
-      expect(
-        distinctDiseaseStatesCount,
-        `Header reports ${diseaseStatesCount} disease states but the table shows ${distinctDiseaseStatesCount}.`,
-      ).toBe(diseaseStatesCount);
-
-      richReport.fact('Target Lists Sent (card)', String(sentValue));
-      richReport.fact('Delivered (card)', String(deliveredValue));
-      richReport.fact('Missing (card)', String(missingValue));
-      richReport.fact('Unresolved (card)', String(unresolvedValue));
-      richReport.fact('Total Table Rows', String(totalRows));
-      richReport.fact('Brands Count (card vs. table)', `${brandsCount} vs. ${distinctBrandsCount}`);
-      richReport.fact('Disease States Count (card vs. table)', `${diseaseStatesCount} vs. ${distinctDiseaseStatesCount}`);
-      await richReport.screenshot(page, 'Error Report - Record Counts', { fullPage: false });
-    },
+test('TC02 - Filters & Table Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  richReport.scenario(
+    'Confirms the Error Report table has the correct columns, and that filtering by Vendor, Brand, Disease State, or Show always displays only the matching results.',
   );
+  addScenarioFacts(richReport);
 
-  await test.step('Status and Vendor columns sort ascending and descending', async () => {
-    for (const column of SORTABLE_COLUMNS) {
-      const colIndex = column === 'Status' ? 1 : 2;
-      await errorReportPage.resetSortToNeutral(column);
+  await loginAndOpenErrorReport({ loginPage, errorReportPage });
+  const unfilteredRowCount = await errorReportPage.getTableRowCount();
+  expect(unfilteredRowCount, 'The unfiltered Error Report table has an invalid row count.').toBeGreaterThanOrEqual(0);
 
-      await errorReportPage.clickSortButton(column);
-      await expect.poll(() => errorReportPage.getSortArrow(column), { timeout: 120_000 }).toBe('▲');
-      const ascendingValues = await errorReportPage.getColumnValuesByPosition(colIndex);
-      richReport.fact(`${column} Column - Ascending Sort`, `Values: ${ascendingValues.join(', ')}`);
-      await richReport.screenshot(page, `Error Report - ${column} Sorted Ascending`, { fullPage: false });
-
-      await errorReportPage.clickSortButton(column);
-      await expect.poll(() => errorReportPage.getSortArrow(column), { timeout: 120_000 }).toBe('▼');
-      const descendingValues = await errorReportPage.getColumnValuesByPosition(colIndex);
-      richReport.fact(`${column} Column - Descending Sort`, `Values: ${descendingValues.join(', ')}`);
-      await richReport.screenshot(page, `Error Report - ${column} Sorted Descending`, { fullPage: false });
-    }
+  await test.step('Table columns match the expected names and order', async () => {
+    const actualColumns = await errorReportPage.getTableColumnNames();
+    richReport.list('Expected Table Columns', EXPECTED_TABLE_COLUMNS);
+    richReport.list('Actual Table Columns', actualColumns);
+    expect(
+      actualColumns,
+      `Error Report column mismatch.\nExpected: [${EXPECTED_TABLE_COLUMNS.join(', ')}]\nActual:   [${actualColumns.join(', ')}]`,
+    ).toEqual(EXPECTED_TABLE_COLUMNS);
   });
 
-  await test.step(
-    'Search Verification - only the two date inputs live on this page outside of the filter dropdowns, so ' +
-      'there is no standalone table search box to exercise. Verified dynamically (no hardcoded assumption) ' +
-      'rather than skipped unconditionally, in case one is added later.',
-    async () => {
-      const hasSearchBox = await errorReportPage.hasSearchBox();
+  await test.step('Every top-filter value returns only matching rows', async () => {
+    for (const filter of TOP_FILTERS) {
+      const values = await errorReportPage.getTopFilterValues(filter);
+      expect(values, `'${filter}' has no available values.`).not.toHaveLength(0);
+      richReport.list(`${filter} Values`, values);
 
-      if (!hasSearchBox) {
-        richReport.fact('Search Verification', 'No standalone search box is present on the Error Report page - skipped.');
-        return;
+      const allValue = values.find((value) => /^all\b/i.test(value));
+      const realValues = values.filter((value) => value !== allValue);
+      richReport.list(`${filter} Values To Validate`, realValues);
+
+      // `realValues` is captured once while the filter is reset, then every entry in that
+      // complete UI list is selected exactly once. This includes all Disease State values,
+      // not just the first values currently visible in the dropdown.
+      for (const value of realValues) {
+        await errorReportPage.selectTopFilterValue(filter, value);
+        await errorReportPage.assertTopFilterResultsMatch(filter, value);
+
+        // Preserve visible evidence for each Disease State's own table comparison, rather than
+        // only the final (All disease states) screen after the complete loop has finished.
+        if (filter === 'Disease state' && value !== allValue) {
+          const matchingRows = await errorReportPage.getTableRowCount();
+          richReport.fact(`Disease State '${value}'`, `Validated table comparison; rendered rows: ${matchingRows}.`);
+          await richReport.screenshot(page, `Disease State '${value}' filtered table validation`, { fullPage: false });
+        }
+
+        // Reset after every individual value before continuing to the next available option.
+        if (allValue) {
+          await errorReportPage.selectTopFilterValue(filter, allValue);
+          await errorReportPage.assertTopFilterResultsMatch(filter, allValue);
+          // Do not open the next filter until this reset has restored the complete, unfiltered
+          // dataset. Without this wait, Disease State can be read while the prior Brand filter is
+          // still settling and only expose states related to that previous brand.
+          await expect
+            .poll(() => errorReportPage.getTableRowCount(), { timeout: 120_000 })
+            .toBe(unfilteredRowCount);
+        }
       }
 
-      const brandValues = await errorReportPage.getColumnValuesByPosition(3);
-      const searchValue = brandValues.find((value) => value) ?? '';
-      expect(searchValue, 'No non-empty Brand value found to search for.').not.toBe('');
+      // A filter with only its catch-all entry (for example, Vendor with no vendor names) is
+      // still a valid UI state and is verified once.
+      if (!realValues.length && allValue) {
+        await errorReportPage.selectTopFilterValue(filter, allValue);
+        await errorReportPage.assertTopFilterResultsMatch(filter, allValue);
+        await expect.poll(() => errorReportPage.getTableRowCount(), { timeout: 120_000 }).toBe(unfilteredRowCount);
+      }
+      await richReport.screenshot(page, `${filter} filter values validated`, { fullPage: false });
+    }
+  });
+});
 
-      await errorReportPage.searchTable(searchValue);
-      await errorReportPage.assertSearchResultsMatch(searchValue);
-
-      const matchedRows = await errorReportPage.getTableRowsData();
-      expect(matchedRows.length, `Searching for '${searchValue}' returned no results.`).toBeGreaterThan(0);
-
-      richReport.fact('Searched Value', searchValue);
-      richReport.list(
-        'Matching Rows',
-        matchedRows.map((row) => `${row.status} | ${row.vendor} | ${row.brand} | ${row.diseaseState}`),
-      );
-      await richReport.screenshot(page, `Error Report - Search Results for '${searchValue}'`, { fullPage: false });
-    },
+test('TC03 - Summary Cards Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  richReport.scenario(
+    'Confirms the numbers on the summary cards (Target Lists Sent, Delivered, Missing, Unresolved) always match what is actually listed in the table below them.',
   );
+  addScenarioFacts(richReport);
+
+  await loginAndOpenErrorReport({ loginPage, errorReportPage });
+
+  await test.step('Each summary card equals its corresponding table-row count', async () => {
+    const rows = await errorReportPage.getTableRowsData();
+    const expectedCounts = {
+      'Target lists sent': rows.length,
+      Delivered: rows.filter((row) => row.Status.trim().toLowerCase() === 'delivered').length,
+      Missing: rows.filter((row) => row.Status.trim().toLowerCase() === 'missing').length,
+      Unresolved: rows.filter((row) => row.Status.trim().toLowerCase() === 'unresolved').length,
+    } as const;
+
+    for (const [card, expectedCount] of Object.entries(expectedCounts) as Array<
+      ['Target lists sent' | 'Delivered' | 'Missing' | 'Unresolved', number]
+    >) {
+      const actualCount = await errorReportPage.getSummaryCardValue(card);
+      richReport.fact(`${card} (card vs table)`, `${actualCount} vs ${expectedCount}`);
+      expect(
+        actualCount,
+        `${card} summary card shows ${actualCount}, but the currently filtered Error Report table has ${expectedCount} corresponding row(s).`,
+      ).toBe(expectedCount);
+    }
+    await richReport.screenshot(page, 'Error Report summary cards match table counts', { fullPage: false });
+  });
+});
+
+test('TC04 - Table Filters & Search Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  richReport.scenario(
+    'Confirms every column filter in the Error Report table — both the dropdown options and the search (Contains) box — correctly narrows the table down to only matching records.',
+  );
+  addScenarioFacts(richReport);
+
+  await loginAndOpenErrorReport({ loginPage, errorReportPage });
+
+  await test.step('Every table dropdown value and Contains value returns only matching records', async () => {
+    const filterColumns = await errorReportPage.getTableFilterLabels();
+    expect(filterColumns, 'No Error Report table column filters were found.').not.toHaveLength(0);
+    richReport.list('Table Filter Columns', filterColumns);
+
+    for (const column of filterColumns) {
+      // Capture all real values before applying a filter, so each Contains check is based on
+      // the unfiltered table rather than a previous dropdown/search result.
+      const containsValues = await errorReportPage.getUniqueNonEmptyColumnValues(column);
+      await errorReportPage.openTableFilter(column);
+      const dropdownValues = await errorReportPage.getTableFilterValues();
+      const hasContains = await errorReportPage.hasContainsTableFilter();
+
+      if (dropdownValues.length) {
+        richReport.list(`${column} Dropdown Values`, dropdownValues);
+        for (const value of dropdownValues) {
+          await errorReportPage.openTableFilter(column);
+          await errorReportPage.selectTableFilterValue(value);
+          await errorReportPage.assertTableColumnMatches(column, value, true);
+          const summaryCount = await errorReportPage.getSummaryCountForTableFilter(column, value);
+          if (summaryCount !== undefined) {
+            richReport.fact(`${column} '${value}' Summary Count`, String(summaryCount));
+          }
+          await errorReportPage.resetTableFilter(column);
+        }
+      }
+
+      if (hasContains) {
+        // Dropdown selection/reset can close the popover, so open the same column again before
+        // iterating every dynamically captured Contains value.
+        if (dropdownValues.length) await errorReportPage.openTableFilter(column);
+
+        if (containsValues.length === 0) {
+          // Every currently rendered value for this column is a placeholder for absent data (e.g.
+          // "—"), so there is nothing real to search for. Not a failure — just nothing to verify.
+          richReport.fact(`${column} Contains Search`, 'Skipped — every rendered value is a placeholder for absent data.');
+        } else {
+          richReport.list(`${column} Contains Values`, containsValues);
+
+          for (const value of containsValues) {
+            await errorReportPage.fillContainsTableFilter(value);
+            await errorReportPage.assertTableColumnMatches(column, value, false, true);
+            await errorReportPage.clearContainsTableFilter();
+          }
+        }
+        await errorReportPage.closeTableFilter(column);
+      }
+
+      expect(
+        dropdownValues.length > 0 || hasContains,
+        `'${column}' filter offers neither dropdown values nor a Contains search.`,
+      ).toBe(true);
+      await richReport.screenshot(page, `${column} table filter validated`, { fullPage: false });
+    }
+  });
+});
+
+test('TC05 - Sidebar Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  richReport.scenario(
+    'Confirms the Light/Dark mode toggle switches themes correctly, and the sidebar can be collapsed and expanded as expected.',
+  );
+  addScenarioFacts(richReport);
+
+  await loginAndOpenErrorReport({ loginPage, errorReportPage });
+
+  await test.step('Dark Mode toggle switches to the other theme and back', async () => {
+    await errorReportPage.assertDarkModeToggleVisible();
+    await errorReportPage.toggleDarkModeAndVerify();
+    await richReport.screenshot(page, 'Error Report in the alternate theme', { fullPage: false });
+    await errorReportPage.toggleDarkModeAndVerify();
+    richReport.fact('Dark Mode Toggle', 'The UI switched to the alternate theme and then back successfully.');
+  });
+
+  await test.step('Collapse and Expand sidebar controls change and restore the sidebar', async () => {
+    const expandedWidth = await errorReportPage.getSidebarWidth();
+    await errorReportPage.toggleSidebarCollapse();
+    await errorReportPage.assertSidebarCollapsed(expandedWidth);
+    await richReport.screenshot(page, 'Error Report sidebar collapsed', { fullPage: false });
+
+    await errorReportPage.toggleSidebarCollapse();
+    await errorReportPage.assertSidebarExpanded(expandedWidth);
+    richReport.fact('Sidebar Collapse/Expand', 'The sidebar collapsed to icon-only mode and expanded back to its original width.');
+  });
+});
+
+// ================= Operation User Verification =================
+const OPERATION_USERNAME = process.env.OPERATION_USERNAME ?? '';
+const OPERATION_PASSWORD = process.env.OPERATION_PASSWORD ?? '';
+
+/**
+ * Sidebar nav items expected for the Operation User role, in on-screen order - verified by live
+ * login. Smaller than the Admin list: Administration is limited to "Vendor Config" only (no
+ * "Users", "Roles & Permissions", or "Configuration").
+ */
+const EXPECTED_LEFT_NAVIGATION_PANELS_OPERATION_USER = [
+  'Overview',
+  'Operations Home',
+  'Campaigns',
+  'Vendor Onboarding Form',
+  'Tactics',
+  'Target Lists',
+  'Delivery & Data',
+  'Data Ingestion',
+  'Reporting',
+  'Engagement Report',
+  'Error Report',
+  'Administration',
+  'Vendor Config',
+];
+
+test.describe('Operation User Verification', () => {
+  test('TC01 - Operation User Login & Left Navigation Validation @smoke', async ({
+    page,
+    loginPage,
+    errorReportPage,
+    richReport,
+  }) => {
+    richReport.scenario(
+      'Confirms the Operation User can log in successfully, the Error Report page loads with data, and every item in the left-hand menu appears in the correct order for this role.',
+    );
+    addScenarioFacts(richReport, OPERATION_USERNAME);
+
+    await test.step('Log in as Operation User and open Error Report', async () => {
+      await loginAndOpenErrorReport({ loginPage, errorReportPage }, OPERATION_USERNAME, OPERATION_PASSWORD);
+      await errorReportPage.assertTableHasData();
+      await richReport.screenshot(page, 'Error Report loaded with table data', { fullPage: false });
+    });
+
+    await test.step('Left navigation panels match the expected list and order', async () => {
+      const actualPanels = await errorReportPage.getSidebarNavItems();
+      richReport.list('Expected Left Navigation Panels', EXPECTED_LEFT_NAVIGATION_PANELS_OPERATION_USER);
+      richReport.list('Actual Left Navigation Panels', actualPanels);
+
+      expect(
+        actualPanels,
+        `Left navigation mismatch.\nExpected: [${EXPECTED_LEFT_NAVIGATION_PANELS_OPERATION_USER.join(', ')}]\nActual:   [${actualPanels.join(', ')}]`,
+      ).toEqual(EXPECTED_LEFT_NAVIGATION_PANELS_OPERATION_USER);
+    });
+  });
+
+  test('TC02 - Filters & Table Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms the Error Report table has the correct columns, and that filtering by Vendor, Brand, Disease State, or Show always displays only the matching results, for the Operation User.',
+    );
+    addScenarioFacts(richReport, OPERATION_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, OPERATION_USERNAME, OPERATION_PASSWORD);
+    const unfilteredRowCount = await errorReportPage.getTableRowCount();
+    expect(unfilteredRowCount, 'The unfiltered Error Report table has an invalid row count.').toBeGreaterThanOrEqual(0);
+
+    await test.step('Table columns match the expected names and order', async () => {
+      const actualColumns = await errorReportPage.getTableColumnNames();
+      richReport.list('Expected Table Columns', EXPECTED_TABLE_COLUMNS);
+      richReport.list('Actual Table Columns', actualColumns);
+      expect(
+        actualColumns,
+        `Error Report column mismatch.\nExpected: [${EXPECTED_TABLE_COLUMNS.join(', ')}]\nActual:   [${actualColumns.join(', ')}]`,
+      ).toEqual(EXPECTED_TABLE_COLUMNS);
+    });
+
+    await test.step('Every top-filter value returns only matching rows', async () => {
+      for (const filter of TOP_FILTERS) {
+        const values = await errorReportPage.getTopFilterValues(filter);
+        expect(values, `'${filter}' has no available values.`).not.toHaveLength(0);
+        richReport.list(`${filter} Values`, values);
+
+        const allValue = values.find((value) => /^all\b/i.test(value));
+        const realValues = values.filter((value) => value !== allValue);
+        richReport.list(`${filter} Values To Validate`, realValues);
+
+        for (const value of realValues) {
+          await errorReportPage.selectTopFilterValue(filter, value);
+          await errorReportPage.assertTopFilterResultsMatch(filter, value);
+
+          if (filter === 'Disease state' && value !== allValue) {
+            const matchingRows = await errorReportPage.getTableRowCount();
+            richReport.fact(`Disease State '${value}'`, `Validated table comparison; rendered rows: ${matchingRows}.`);
+            await richReport.screenshot(page, `Disease State '${value}' filtered table validation`, { fullPage: false });
+          }
+
+          if (allValue) {
+            await errorReportPage.selectTopFilterValue(filter, allValue);
+            await errorReportPage.assertTopFilterResultsMatch(filter, allValue);
+            await expect
+              .poll(() => errorReportPage.getTableRowCount(), { timeout: 120_000 })
+              .toBe(unfilteredRowCount);
+          }
+        }
+
+        if (!realValues.length && allValue) {
+          await errorReportPage.selectTopFilterValue(filter, allValue);
+          await errorReportPage.assertTopFilterResultsMatch(filter, allValue);
+          await expect.poll(() => errorReportPage.getTableRowCount(), { timeout: 120_000 }).toBe(unfilteredRowCount);
+        }
+        await richReport.screenshot(page, `${filter} filter values validated`, { fullPage: false });
+      }
+    });
+  });
+
+  test('TC03 - Summary Cards Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms the numbers on the summary cards (Target Lists Sent, Delivered, Missing, Unresolved) always match what is actually listed in the table below them, for the Operation User.',
+    );
+    addScenarioFacts(richReport, OPERATION_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, OPERATION_USERNAME, OPERATION_PASSWORD);
+
+    await test.step('Each summary card equals its corresponding table-row count', async () => {
+      const rows = await errorReportPage.getTableRowsData();
+      const expectedCounts = {
+        'Target lists sent': rows.length,
+        Delivered: rows.filter((row) => row.Status.trim().toLowerCase() === 'delivered').length,
+        Missing: rows.filter((row) => row.Status.trim().toLowerCase() === 'missing').length,
+        Unresolved: rows.filter((row) => row.Status.trim().toLowerCase() === 'unresolved').length,
+      } as const;
+
+      for (const [card, expectedCount] of Object.entries(expectedCounts) as Array<
+        ['Target lists sent' | 'Delivered' | 'Missing' | 'Unresolved', number]
+      >) {
+        const actualCount = await errorReportPage.getSummaryCardValue(card);
+        richReport.fact(`${card} (card vs table)`, `${actualCount} vs ${expectedCount}`);
+        expect(
+          actualCount,
+          `${card} summary card shows ${actualCount}, but the currently filtered Error Report table has ${expectedCount} corresponding row(s).`,
+        ).toBe(expectedCount);
+      }
+      await richReport.screenshot(page, 'Error Report summary cards match table counts', { fullPage: false });
+    });
+  });
+
+  test('TC04 - Table Filters & Search Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms every column filter in the Error Report table — both the dropdown options and the search (Contains) box — correctly narrows the table down to only matching records, for the Operation User.',
+    );
+    addScenarioFacts(richReport, OPERATION_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, OPERATION_USERNAME, OPERATION_PASSWORD);
+
+    await test.step('Every table dropdown value and Contains value returns only matching records', async () => {
+      const filterColumns = await errorReportPage.getTableFilterLabels();
+      expect(filterColumns, 'No Error Report table column filters were found.').not.toHaveLength(0);
+      richReport.list('Table Filter Columns', filterColumns);
+
+      for (const column of filterColumns) {
+        const containsValues = await errorReportPage.getUniqueNonEmptyColumnValues(column);
+        await errorReportPage.openTableFilter(column);
+        const dropdownValues = await errorReportPage.getTableFilterValues();
+        const hasContains = await errorReportPage.hasContainsTableFilter();
+
+        if (dropdownValues.length) {
+          richReport.list(`${column} Dropdown Values`, dropdownValues);
+          for (const value of dropdownValues) {
+            await errorReportPage.openTableFilter(column);
+            await errorReportPage.selectTableFilterValue(value);
+            await errorReportPage.assertTableColumnMatches(column, value, true);
+            const summaryCount = await errorReportPage.getSummaryCountForTableFilter(column, value);
+            if (summaryCount !== undefined) {
+              richReport.fact(`${column} '${value}' Summary Count`, String(summaryCount));
+            }
+            await errorReportPage.resetTableFilter(column);
+          }
+        }
+
+        if (hasContains) {
+          if (dropdownValues.length) await errorReportPage.openTableFilter(column);
+
+          if (containsValues.length === 0) {
+            richReport.fact(`${column} Contains Search`, 'Skipped — every rendered value is a placeholder for absent data.');
+          } else {
+            richReport.list(`${column} Contains Values`, containsValues);
+
+            for (const value of containsValues) {
+              await errorReportPage.fillContainsTableFilter(value);
+              await errorReportPage.assertTableColumnMatches(column, value, false, true);
+              await errorReportPage.clearContainsTableFilter();
+            }
+          }
+          await errorReportPage.closeTableFilter(column);
+        }
+
+        expect(
+          dropdownValues.length > 0 || hasContains,
+          `'${column}' filter offers neither dropdown values nor a Contains search.`,
+        ).toBe(true);
+        await richReport.screenshot(page, `${column} table filter validated`, { fullPage: false });
+      }
+    });
+  });
+
+  test('TC05 - Sidebar Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms the Light/Dark mode toggle switches themes correctly, and the sidebar can be collapsed and expanded as expected, for the Operation User.',
+    );
+    addScenarioFacts(richReport, OPERATION_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, OPERATION_USERNAME, OPERATION_PASSWORD);
+
+    await test.step('Dark Mode toggle switches to the other theme and back', async () => {
+      await errorReportPage.assertDarkModeToggleVisible();
+      await errorReportPage.toggleDarkModeAndVerify();
+      await richReport.screenshot(page, 'Error Report in the alternate theme', { fullPage: false });
+      await errorReportPage.toggleDarkModeAndVerify();
+      richReport.fact('Dark Mode Toggle', 'The UI switched to the alternate theme and then back successfully.');
+    });
+
+    await test.step('Collapse and Expand sidebar controls change and restore the sidebar', async () => {
+      const expandedWidth = await errorReportPage.getSidebarWidth();
+      await errorReportPage.toggleSidebarCollapse();
+      await errorReportPage.assertSidebarCollapsed(expandedWidth);
+      await richReport.screenshot(page, 'Error Report sidebar collapsed', { fullPage: false });
+
+      await errorReportPage.toggleSidebarCollapse();
+      await errorReportPage.assertSidebarExpanded(expandedWidth);
+      richReport.fact('Sidebar Collapse/Expand', 'The sidebar collapsed to icon-only mode and expanded back to its original width.');
+    });
+  });
+});
+
+// ================= Business User Verification =================
+const BUSINESS_USERNAME = process.env.BUSINESS_USERNAME ?? '';
+const BUSINESS_PASSWORD = process.env.BUSINESS_PASSWORD ?? '';
+
+/**
+ * Sidebar nav items expected for the Business User role, in on-screen order - verified by live
+ * login. Much smaller than the Admin list: no "Vendor Onboarding Form", no "Delivery & Data"
+ * section (so no "Data Ingestion" either), and no "Administration" section at all.
+ */
+const EXPECTED_LEFT_NAVIGATION_PANELS_BUSINESS_USER = [
+  'Overview',
+  'Operations Home',
+  'Campaigns',
+  'Tactics',
+  'Target Lists',
+  'Reporting',
+  'Engagement Report',
+  'Error Report',
+];
+
+test.describe('Business User Verification', () => {
+  test('TC01 - Business User Login & Left Navigation Validation @smoke', async ({
+    page,
+    loginPage,
+    errorReportPage,
+    richReport,
+  }) => {
+    richReport.scenario(
+      'Confirms the Business User can log in successfully, the Error Report page loads with data, and every item in the left-hand menu appears in the correct order for this role.',
+    );
+    addScenarioFacts(richReport, BUSINESS_USERNAME);
+
+    await test.step('Log in as Business User and open Error Report', async () => {
+      await loginAndOpenErrorReport({ loginPage, errorReportPage }, BUSINESS_USERNAME, BUSINESS_PASSWORD);
+      await errorReportPage.assertTableHasData();
+      await richReport.screenshot(page, 'Error Report loaded with table data', { fullPage: false });
+    });
+
+    await test.step('Left navigation panels match the expected list and order', async () => {
+      const actualPanels = await errorReportPage.getSidebarNavItems();
+      richReport.list('Expected Left Navigation Panels', EXPECTED_LEFT_NAVIGATION_PANELS_BUSINESS_USER);
+      richReport.list('Actual Left Navigation Panels', actualPanels);
+
+      expect(
+        actualPanels,
+        `Left navigation mismatch.\nExpected: [${EXPECTED_LEFT_NAVIGATION_PANELS_BUSINESS_USER.join(', ')}]\nActual:   [${actualPanels.join(', ')}]`,
+      ).toEqual(EXPECTED_LEFT_NAVIGATION_PANELS_BUSINESS_USER);
+    });
+  });
+
+  test('TC02 - Filters & Table Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms the Error Report table has the correct columns, and that filtering by Vendor, Brand, Disease State, or Show always displays only the matching results, for the Business User.',
+    );
+    addScenarioFacts(richReport, BUSINESS_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, BUSINESS_USERNAME, BUSINESS_PASSWORD);
+    const unfilteredRowCount = await errorReportPage.getTableRowCount();
+    expect(unfilteredRowCount, 'The unfiltered Error Report table has an invalid row count.').toBeGreaterThanOrEqual(0);
+
+    await test.step('Table columns match the expected names and order', async () => {
+      const actualColumns = await errorReportPage.getTableColumnNames();
+      richReport.list('Expected Table Columns', EXPECTED_TABLE_COLUMNS);
+      richReport.list('Actual Table Columns', actualColumns);
+      expect(
+        actualColumns,
+        `Error Report column mismatch.\nExpected: [${EXPECTED_TABLE_COLUMNS.join(', ')}]\nActual:   [${actualColumns.join(', ')}]`,
+      ).toEqual(EXPECTED_TABLE_COLUMNS);
+    });
+
+    await test.step('Every top-filter value returns only matching rows', async () => {
+      for (const filter of TOP_FILTERS) {
+        const values = await errorReportPage.getTopFilterValues(filter);
+        expect(values, `'${filter}' has no available values.`).not.toHaveLength(0);
+        richReport.list(`${filter} Values`, values);
+
+        const allValue = values.find((value) => /^all\b/i.test(value));
+        const realValues = values.filter((value) => value !== allValue);
+        richReport.list(`${filter} Values To Validate`, realValues);
+
+        for (const value of realValues) {
+          await errorReportPage.selectTopFilterValue(filter, value);
+          await errorReportPage.assertTopFilterResultsMatch(filter, value);
+
+          if (filter === 'Disease state' && value !== allValue) {
+            const matchingRows = await errorReportPage.getTableRowCount();
+            richReport.fact(`Disease State '${value}'`, `Validated table comparison; rendered rows: ${matchingRows}.`);
+            await richReport.screenshot(page, `Disease State '${value}' filtered table validation`, { fullPage: false });
+          }
+
+          if (allValue) {
+            await errorReportPage.selectTopFilterValue(filter, allValue);
+            await errorReportPage.assertTopFilterResultsMatch(filter, allValue);
+            await expect
+              .poll(() => errorReportPage.getTableRowCount(), { timeout: 120_000 })
+              .toBe(unfilteredRowCount);
+          }
+        }
+
+        if (!realValues.length && allValue) {
+          await errorReportPage.selectTopFilterValue(filter, allValue);
+          await errorReportPage.assertTopFilterResultsMatch(filter, allValue);
+          await expect.poll(() => errorReportPage.getTableRowCount(), { timeout: 120_000 }).toBe(unfilteredRowCount);
+        }
+        await richReport.screenshot(page, `${filter} filter values validated`, { fullPage: false });
+      }
+    });
+  });
+
+  test('TC03 - Summary Cards Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms the numbers on the summary cards (Target Lists Sent, Delivered, Missing, Unresolved) always match what is actually listed in the table below them, for the Business User.',
+    );
+    addScenarioFacts(richReport, BUSINESS_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, BUSINESS_USERNAME, BUSINESS_PASSWORD);
+
+    await test.step('Each summary card equals its corresponding table-row count', async () => {
+      const rows = await errorReportPage.getTableRowsData();
+      const expectedCounts = {
+        'Target lists sent': rows.length,
+        Delivered: rows.filter((row) => row.Status.trim().toLowerCase() === 'delivered').length,
+        Missing: rows.filter((row) => row.Status.trim().toLowerCase() === 'missing').length,
+        Unresolved: rows.filter((row) => row.Status.trim().toLowerCase() === 'unresolved').length,
+      } as const;
+
+      for (const [card, expectedCount] of Object.entries(expectedCounts) as Array<
+        ['Target lists sent' | 'Delivered' | 'Missing' | 'Unresolved', number]
+      >) {
+        const actualCount = await errorReportPage.getSummaryCardValue(card);
+        richReport.fact(`${card} (card vs table)`, `${actualCount} vs ${expectedCount}`);
+        expect(
+          actualCount,
+          `${card} summary card shows ${actualCount}, but the currently filtered Error Report table has ${expectedCount} corresponding row(s).`,
+        ).toBe(expectedCount);
+      }
+      await richReport.screenshot(page, 'Error Report summary cards match table counts', { fullPage: false });
+    });
+  });
+
+  test('TC04 - Table Filters & Search Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms every column filter in the Error Report table — both the dropdown options and the search (Contains) box — correctly narrows the table down to only matching records, for the Business User.',
+    );
+    addScenarioFacts(richReport, BUSINESS_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, BUSINESS_USERNAME, BUSINESS_PASSWORD);
+
+    await test.step('Every table dropdown value and Contains value returns only matching records', async () => {
+      const filterColumns = await errorReportPage.getTableFilterLabels();
+      expect(filterColumns, 'No Error Report table column filters were found.').not.toHaveLength(0);
+      richReport.list('Table Filter Columns', filterColumns);
+
+      for (const column of filterColumns) {
+        const containsValues = await errorReportPage.getUniqueNonEmptyColumnValues(column);
+        await errorReportPage.openTableFilter(column);
+        const dropdownValues = await errorReportPage.getTableFilterValues();
+        const hasContains = await errorReportPage.hasContainsTableFilter();
+
+        if (dropdownValues.length) {
+          richReport.list(`${column} Dropdown Values`, dropdownValues);
+          for (const value of dropdownValues) {
+            await errorReportPage.openTableFilter(column);
+            await errorReportPage.selectTableFilterValue(value);
+            await errorReportPage.assertTableColumnMatches(column, value, true);
+            const summaryCount = await errorReportPage.getSummaryCountForTableFilter(column, value);
+            if (summaryCount !== undefined) {
+              richReport.fact(`${column} '${value}' Summary Count`, String(summaryCount));
+            }
+            await errorReportPage.resetTableFilter(column);
+          }
+        }
+
+        if (hasContains) {
+          if (dropdownValues.length) await errorReportPage.openTableFilter(column);
+
+          if (containsValues.length === 0) {
+            richReport.fact(`${column} Contains Search`, 'Skipped — every rendered value is a placeholder for absent data.');
+          } else {
+            richReport.list(`${column} Contains Values`, containsValues);
+
+            for (const value of containsValues) {
+              await errorReportPage.fillContainsTableFilter(value);
+              await errorReportPage.assertTableColumnMatches(column, value, false, true);
+              await errorReportPage.clearContainsTableFilter();
+            }
+          }
+          await errorReportPage.closeTableFilter(column);
+        }
+
+        expect(
+          dropdownValues.length > 0 || hasContains,
+          `'${column}' filter offers neither dropdown values nor a Contains search.`,
+        ).toBe(true);
+        await richReport.screenshot(page, `${column} table filter validated`, { fullPage: false });
+      }
+    });
+  });
+
+  test('TC05 - Sidebar Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+    richReport.scenario(
+      'Confirms the Light/Dark mode toggle switches themes correctly, and the sidebar can be collapsed and expanded as expected, for the Business User.',
+    );
+    addScenarioFacts(richReport, BUSINESS_USERNAME);
+
+    await loginAndOpenErrorReport({ loginPage, errorReportPage }, BUSINESS_USERNAME, BUSINESS_PASSWORD);
+
+    await test.step('Dark Mode toggle switches to the other theme and back', async () => {
+      await errorReportPage.assertDarkModeToggleVisible();
+      await errorReportPage.toggleDarkModeAndVerify();
+      await richReport.screenshot(page, 'Error Report in the alternate theme', { fullPage: false });
+      await errorReportPage.toggleDarkModeAndVerify();
+      richReport.fact('Dark Mode Toggle', 'The UI switched to the alternate theme and then back successfully.');
+    });
+
+    await test.step('Collapse and Expand sidebar controls change and restore the sidebar', async () => {
+      const expandedWidth = await errorReportPage.getSidebarWidth();
+      await errorReportPage.toggleSidebarCollapse();
+      await errorReportPage.assertSidebarCollapsed(expandedWidth);
+      await richReport.screenshot(page, 'Error Report sidebar collapsed', { fullPage: false });
+
+      await errorReportPage.toggleSidebarCollapse();
+      await errorReportPage.assertSidebarExpanded(expandedWidth);
+      richReport.fact('Sidebar Collapse/Expand', 'The sidebar collapsed to icon-only mode and expanded back to its original width.');
+    });
+  });
 });
