@@ -104,7 +104,7 @@ function createRoleMatrix() {
 }
 
 test.describe('Operations Home', () => {
-  test('OH-TC-01 - Verify Left Navigation for All User Roles', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_02 - Verify Left Navigation for All User Roles', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify the left navigation panel displays the correct menu options for each of the three Operations Home roles: Operations, Business, and Admin.',
     );
@@ -135,7 +135,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC01 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-02 - Verify Welcome Message for All User Roles', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_03 - Verify Welcome Message for All User Roles', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario('Verify the Operations Home Welcome back message shows the logged-in username, for each of the three roles.');
     richReport.fact('Application URL', env.baseUrl);
 
@@ -157,7 +157,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC02 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-03 - Verify Dashboard Section Visibility by User Role', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_04 - Verify Dashboard Section Visibility by User Role', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify each of the 4 dashboard sections (Live Tactics by Brand, Recent Target Lists by Brand, Recent Data Ingestion by Brand and Vendor, End-to-end pipeline) is displayed only for the roles permitted to see it.',
     );
@@ -193,7 +193,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC03 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-04 - Verify Dashboard Tables Contain Data', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_05 - Verify Dashboard Tables Contain Data', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario('Verify every visible dashboard table (e.g. Active tactics) contains data, for every role.');
     richReport.fact('Application URL', env.baseUrl);
 
@@ -211,7 +211,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC04 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-05 - Verify Pipeline Cards Display Valid Numeric Values', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_06 - Verify Pipeline Cards Display Valid Numeric Values', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify every End-to-End Pipeline card (Tactics, Target Lists, Send, Monitor, Ingest, Report) shows a valid numeric value (0 or greater), for every role.',
     );
@@ -239,7 +239,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC05 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-06 - Verify Navigation Actions Based on User Permissions', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_07 - Verify Navigation Actions Based on User Permissions', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify each Operations Home navigation shortcut (Vendor config, New tactic, Review now, Needs attention\'s "All alerts", and Active tactics\' "View all") navigates to its correct destination page for every role, and is only performed when that role actually has permission for it.',
     );
@@ -314,7 +314,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC06 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-07 - Verify Live Tactics by Brand Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_08 - Verify Live Tactics by Brand Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify the Live Tactics by Brand table: every brand currently displayed is opened dynamically (no hardcoded brand names) and opens its own correct details dialog, for every role that has this section.',
     );
@@ -350,7 +350,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC07 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-08 - Verify Recent Target Lists Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_09 - Verify Recent Target Lists Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify the "Recent Target Lists by Brand" section: opening "+N more" shows a dialog with records sorted by the most recent date, and "View all" navigates to the Target Lists page, for every role that has this section.',
     );
@@ -385,7 +385,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC08 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-09 - Verify Recent Data Ingestion Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_10 - Verify Recent Data Ingestion Dialog', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify the "Recent Data Ingestion by Brand and Vendor" section: opening "+N more" shows a dialog with records sorted by the most recent date, and "View all" navigates to the Data Ingestion page, for every role that has this section.',
     );
@@ -424,7 +424,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC09 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-10 - Verify Notification Bell Functionality', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_11 - Verify Notification Bell Functionality', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario('Verify the Notification bell icon is displayed and opens the notification panel, for every role.');
     richReport.fact('Application URL', env.baseUrl);
 
@@ -448,7 +448,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC10 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-11 - Verify Dark Mode Toggle', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_12 - Verify Dark Mode Toggle', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario('Verify the Dark Mode toggle switches the dashboard theme and back, for every role.');
     richReport.fact('Application URL', env.baseUrl);
 
@@ -469,7 +469,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC11 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-12 - Verify Profile Menu Options', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_13 - Verify Profile Menu Options', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario('Verify the User profile menu shows the profile icon, the logged-in username, the user role, and a Log out button, for every role.');
     richReport.fact('Application URL', env.baseUrl);
 
@@ -492,7 +492,7 @@ test.describe('Operations Home', () => {
     expect(matrix.failures, `Operations Home TC12 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('OH-TC-13 - Verify Admin-Only Navigation and Admin Overview', async ({ page, loginPage, operationHomePage, richReport }) => {
+  test('OH_TC_14 - Verify Admin-Only Navigation and Admin Overview', async ({ page, loginPage, operationHomePage, richReport }) => {
     richReport.scenario(
       'Verify the Admin-only left navigation links (Users, Roles & Permissions, Configuration) and the "Admin overview" dashboard section are displayed only for the Admin role, and correctly absent for Operations and Business.',
     );

@@ -262,7 +262,7 @@ async function verifyDarkModeToggle(page: Page, richReport: RichReport, rolesPer
   });
 }
 
-test('TC11 - Verify the Roles & Permissions page loads successfully and a permission checkbox can be selected and unselected without saving changes @smoke', async ({
+test('RP_TC_92 - Verify the Roles & Permissions page loads successfully and a permission checkbox can be selected and unselected without saving changes @smoke', async ({
   page,
   loginPage,
   rolesPermissionsPage,
@@ -364,7 +364,7 @@ test('TC11 - Verify the Roles & Permissions page loads successfully and a permis
   });
 });
 
-test('TC17 - Verify the Roles & Permissions page structure, group expand/collapse, scroll stability, sidebar, and theme toggle @smoke', async ({
+test('RP_TC_93 - Verify the Roles & Permissions page structure, group expand/collapse, scroll stability, sidebar, and theme toggle @smoke', async ({
   page,
   loginPage,
   rolesPermissionsPage,

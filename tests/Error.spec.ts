@@ -50,7 +50,7 @@ function addScenarioFacts(richReport: any, username: string = USERNAME): void {
   richReport.fact('Username', maskUsername(username));
 }
 
-test('TC01 - Admin Login & Left Navigation Validation @smoke', async ({
+test('ER_TC_71 - Admin Login & Left Navigation Validation @smoke', async ({
   page,
   loginPage,
   errorReportPage,
@@ -79,7 +79,7 @@ test('TC01 - Admin Login & Left Navigation Validation @smoke', async ({
   });
 });
 
-test('TC02 - Filters & Table Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+test('ER_TC_72 - Filters & Table Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
   richReport.scenario(
     'Confirms the Error Report table has the correct columns, and that filtering by Vendor, Brand, Disease State, or Show always displays only the matching results.',
   );
@@ -149,7 +149,7 @@ test('TC02 - Filters & Table Validation @smoke', async ({ page, loginPage, error
   });
 });
 
-test('TC03 - Summary Cards Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+test('ER_TC_73 - Summary Cards Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
   richReport.scenario(
     'Confirms the numbers on the summary cards (Target Lists Sent, Delivered, Missing, Unresolved) always match what is actually listed in the table below them.',
   );
@@ -180,7 +180,7 @@ test('TC03 - Summary Cards Validation @smoke', async ({ page, loginPage, errorRe
   });
 });
 
-test('TC04 - Table Filters & Search Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+test('ER_TC_74 - Table Filters & Search Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
   richReport.scenario(
     'Confirms every column filter in the Error Report table — both the dropdown options and the search (Contains) box — correctly narrows the table down to only matching records.',
   );
@@ -245,7 +245,7 @@ test('TC04 - Table Filters & Search Validation @smoke', async ({ page, loginPage
   });
 });
 
-test('TC05 - Sidebar Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+test('ER_TC_75 - Sidebar Validation @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
   richReport.scenario(
     'Confirms the Light/Dark mode toggle switches themes correctly, and the sidebar can be collapsed and expanded as expected.',
   );
@@ -299,7 +299,7 @@ const EXPECTED_LEFT_NAVIGATION_PANELS_OPERATION_USER = [
 ];
 
 test.describe('Operation User Verification', () => {
-  test('TC01 - Operation User Login & Left Navigation Validation @smoke', async ({
+  test('ER_TC_76 - Operation User Login & Left Navigation Validation @smoke', async ({
     page,
     loginPage,
     errorReportPage,
@@ -328,7 +328,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC02 - Filters & Table Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_77 - Filters & Table Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms the Error Report table has the correct columns, and that filtering by Vendor, Brand, Disease State, or Show always displays only the matching results, for the Operation User.',
     );
@@ -387,7 +387,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC03 - Summary Cards Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_78 - Summary Cards Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms the numbers on the summary cards (Target Lists Sent, Delivered, Missing, Unresolved) always match what is actually listed in the table below them, for the Operation User.',
     );
@@ -418,7 +418,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC04 - Table Filters & Search Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_79 - Table Filters & Search Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms every column filter in the Error Report table — both the dropdown options and the search (Contains) box — correctly narrows the table down to only matching records, for the Operation User.',
     );
@@ -477,7 +477,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC05 - Sidebar Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_80 - Sidebar Validation for the Operation User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms the Light/Dark mode toggle switches themes correctly, and the sidebar can be collapsed and expanded as expected, for the Operation User.',
     );
@@ -527,7 +527,7 @@ const EXPECTED_LEFT_NAVIGATION_PANELS_BUSINESS_USER = [
 ];
 
 test.describe('Business User Verification', () => {
-  test('TC01 - Business User Login & Left Navigation Validation @smoke', async ({
+  test('ER_TC_81 - Business User Login & Left Navigation Validation @smoke', async ({
     page,
     loginPage,
     errorReportPage,
@@ -556,7 +556,7 @@ test.describe('Business User Verification', () => {
     });
   });
 
-  test('TC02 - Filters & Table Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_82 - Filters & Table Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms the Error Report table has the correct columns, and that filtering by Vendor, Brand, Disease State, or Show always displays only the matching results, for the Business User.',
     );
@@ -615,7 +615,7 @@ test.describe('Business User Verification', () => {
     });
   });
 
-  test('TC03 - Summary Cards Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_83 - Summary Cards Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms the numbers on the summary cards (Target Lists Sent, Delivered, Missing, Unresolved) always match what is actually listed in the table below them, for the Business User.',
     );
@@ -646,7 +646,7 @@ test.describe('Business User Verification', () => {
     });
   });
 
-  test('TC04 - Table Filters & Search Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_84 - Table Filters & Search Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms every column filter in the Error Report table — both the dropdown options and the search (Contains) box — correctly narrows the table down to only matching records, for the Business User.',
     );
@@ -705,7 +705,7 @@ test.describe('Business User Verification', () => {
     });
   });
 
-  test('TC05 - Sidebar Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
+  test('ER_TC_85 - Sidebar Validation for the Business User @smoke', async ({ page, loginPage, errorReportPage, richReport }) => {
     richReport.scenario(
       'Confirms the Light/Dark mode toggle switches themes correctly, and the sidebar can be collapsed and expanded as expected, for the Business User.',
     );

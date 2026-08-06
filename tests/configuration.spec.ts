@@ -172,7 +172,7 @@ async function runConfigurationSmokeFlow(
   await configurationPage.logout();
 }
 
-test('TC10 - Verify that the Configuration page loads successfully and displays data correctly in the Ingest Sources, Cadences, Delivery Methods, and Data Types tabs @smoke', async ({
+test('CF_TC_98 - Verify that the Configuration page loads successfully and displays data correctly in the Ingest Sources, Cadences, Delivery Methods, and Data Types tabs @smoke', async ({
   page,
   loginPage,
   configurationPage,
@@ -286,7 +286,7 @@ test('TC10 - Verify that the Configuration page loads successfully and displays 
   );
 });
 
-test('TC12 - Verify the Configuration smoke flow (tables and Edit/Add dialogs, cancelled) and role-based access for the Admin, Operations, and Business roles @smoke', async ({
+test('CF_TC_99 - Verify the Configuration smoke flow (tables and Edit/Add dialogs, cancelled) and role-based access for the Admin, Operations, and Business roles @smoke', async ({
   page,
   loginPage,
   configurationPage,
@@ -325,7 +325,7 @@ test('TC12 - Verify the Configuration smoke flow (tables and Edit/Add dialogs, c
   );
 });
 
-test('TC13 - Verify all four Configuration tabs are displayed @smoke', async ({ page, loginPage, configurationPage, richReport }) => {
+test('CF_TC_100 - Verify all four Configuration tabs are displayed @smoke', async ({ page, loginPage, configurationPage, richReport }) => {
   richReport.scenario(
     'Navigate to the Configuration page and verify the Ingest Sources, Cadences, Delivery Methods, and Data ' +
       'Types tabs are all displayed - failing with a clear message if any tab is missing.',
@@ -359,7 +359,7 @@ type EditableSection = {
   openEditByIndex: (rowIndex: number) => Promise<void>;
 };
 
-test('TC14 - Verify editing an existing record in each Configuration section and cancelling discards every change @smoke', async ({
+test('CF_TC_101 - Verify editing an existing record in each Configuration section and cancelling discards every change @smoke', async ({
   page,
   loginPage,
   configurationPage,
@@ -461,7 +461,7 @@ test('TC14 - Verify editing an existing record in each Configuration section and
   );
 });
 
-test('TC15 - Verify the Dark Mode toggle on the Configuration page @smoke', async ({ page, loginPage, configurationPage, richReport }) => {
+test('CF_TC_102 - Verify the Dark Mode toggle on the Configuration page @smoke', async ({ page, loginPage, configurationPage, richReport }) => {
   richReport.scenario(
     "Navigate to the Configuration page and verify the header's theme toggle switches the application from Light " +
       'to Dark mode and back, confirmed via the <html> element\'s "dark" class and the toggle button\'s own title ' +
@@ -504,7 +504,7 @@ test('TC15 - Verify the Dark Mode toggle on the Configuration page @smoke', asyn
   });
 });
 
-test('TC16 - Verify the left navigation panel collapses and expands on the Configuration page @smoke', async ({
+test('CF_TC_103 - Verify the left navigation panel collapses and expands on the Configuration page @smoke', async ({
   page,
   loginPage,
   configurationPage,

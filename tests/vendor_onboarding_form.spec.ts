@@ -68,7 +68,7 @@ const EXPECTED_SIDEBAR_NAV_ITEMS = [
   'Configuration',
 ];
 
-test('TC03 - Verify the Vendor Onboarding Form table loads successfully and displays vendor data @smoke', async ({
+test('VF_TC_15 - Verify the Vendor Onboarding Form table loads successfully and displays vendor data @smoke', async ({
   page,
   loginPage,
   vendorOnboardingFormPage,
@@ -118,7 +118,7 @@ test('TC03 - Verify the Vendor Onboarding Form table loads successfully and disp
   });
 });
 
-test('TC12 - Verify the Vendor Onboarding Form table displays exactly the expected columns, in order @smoke', async ({
+test('VF_TC_16 - Verify the Vendor Onboarding Form table displays exactly the expected columns, in order @smoke', async ({
   page,
   loginPage,
   vendorOnboardingFormPage,
@@ -164,7 +164,7 @@ test('TC12 - Verify the Vendor Onboarding Form table displays exactly the expect
   });
 });
 
-test('TC13 - Verify the Admin sidebar navigation, Dark Mode toggle, and Collapse/Expand controls all work correctly @smoke', async ({
+test('VF_TC_17 - Verify the Admin sidebar navigation, Dark Mode toggle, and Collapse/Expand controls all work correctly @smoke', async ({
   page,
   loginPage,
   vendorOnboardingFormPage,
@@ -243,7 +243,7 @@ test('TC13 - Verify the Admin sidebar navigation, Dark Mode toggle, and Collapse
   });
 });
 
-test('TC14 - Verify the New RFP form mandatory fields, every dropdown option, dependent fields, and Add Another Sub-Tactic all work correctly, without saving @smoke', async ({
+test('VF_TC_18 - Verify the New RFP form mandatory fields, every dropdown option, dependent fields, and Add Another Sub-Tactic all work correctly, without saving @smoke', async ({
   page,
   loginPage,
   vendorOnboardingFormPage,
@@ -410,7 +410,7 @@ const EXPECTED_SIDEBAR_NAV_ITEMS_OPERATION_USER = [
 ];
 
 test.describe('Operation User Verification', () => {
-  test('TC03 - Verify the Vendor Onboarding Form table loads successfully and displays vendor data for the Operation User @smoke', async ({
+  test('VF_TC_19 - Verify the Vendor Onboarding Form table loads successfully and displays vendor data for the Operation User @smoke', async ({
     page,
     loginPage,
     vendorOnboardingFormPage,
@@ -460,7 +460,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC12 - Verify the Vendor Onboarding Form table displays exactly the expected columns, in order, for the Operation User @smoke', async ({
+  test('VF_TC_20 - Verify the Vendor Onboarding Form table displays exactly the expected columns, in order, for the Operation User @smoke', async ({
     page,
     loginPage,
     vendorOnboardingFormPage,
@@ -506,7 +506,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC13 - Verify the Operation User sidebar navigation, Dark Mode toggle, and Collapse/Expand controls all work correctly, with Administration limited to Vendor Config only @smoke', async ({
+  test('VF_TC_21 - Verify the Operation User sidebar navigation, Dark Mode toggle, and Collapse/Expand controls all work correctly, with Administration limited to Vendor Config only @smoke', async ({
     page,
     loginPage,
     vendorOnboardingFormPage,
@@ -586,7 +586,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC14 - Verify the New RFP form mandatory fields, every dropdown option, dependent fields, and Add Another Sub-Tactic all work correctly for the Operation User, without saving @smoke', async ({
+  test('VF_TC_22 - Verify the New RFP form mandatory fields, every dropdown option, dependent fields, and Add Another Sub-Tactic all work correctly for the Operation User, without saving @smoke', async ({
     page,
     loginPage,
     vendorOnboardingFormPage,

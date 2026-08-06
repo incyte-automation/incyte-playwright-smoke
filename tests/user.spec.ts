@@ -35,7 +35,7 @@ function maskPassword(password: string): string {
   return '*'.repeat(password.length);
 }
 
-test('TC08 - Verify the Users table loads, search narrows results, Edit opens without saving, and the Add User form/Role picker work correctly, without saving @smoke', async ({
+test('US_TC_86 - Verify the Users table loads, search narrows results, Edit opens without saving, and the Add User form/Role picker work correctly, without saving @smoke', async ({
   page,
   loginPage,
   userPage,
@@ -371,7 +371,7 @@ async function verifyEditDialogForExistingUsers(page: Page, richReport: RichRepo
   });
 }
 
-test('TC70 - Comprehensive Users page smoke test: page load, global search, Role filter, and Add/Edit dialogs @smoke', async ({
+test('US_TC_87 - Comprehensive Users page smoke test: page load, global search, Role filter, and Add/Edit dialogs @smoke', async ({
   page,
   loginPage,
   userPage,
@@ -484,7 +484,7 @@ async function runUsersRoleFlow(
   await userPage.logout();
 }
 
-test('TC71 - Verify Users page role-based access for the Admin, Operations, and Business roles @smoke', async ({
+test('US_TC_88 - Verify Users page role-based access for the Admin, Operations, and Business roles @smoke', async ({
   page,
   loginPage,
   userPage,
@@ -809,7 +809,7 @@ async function verifyEngagementReportPageForRole(
 
       // Start/End date filters - the window the counts below are reported for.
       const dateInputs = page.locator('main input[type="date"]');
-      await expect(dateInputs).toHaveCount(2);
+      await expect(dateInputs, 'Expected exactly 2 date filter inputs (start and end) on the Engagement Report card.').toHaveCount(2);
       const startDate = await dateInputs.nth(0).inputValue();
       const endDate = await dateInputs.nth(1).inputValue();
 
@@ -938,7 +938,7 @@ async function verifyConfigurationPageForRole(page: Page, richReport: RichReport
 // 1. ADMIN
 // ===========================================================================
 
-test('TC72 - Role-based smoke: Admin user home dashboard, admin overview, and every page @smoke', async ({
+test('US_TC_89 - Role-based smoke: Admin user home dashboard, admin overview, and every page @smoke', async ({
   page,
   loginPage,
   operationHomePage,
@@ -1016,7 +1016,7 @@ test('TC72 - Role-based smoke: Admin user home dashboard, admin overview, and ev
 // 2. OPERATIONS
 // ===========================================================================
 
-test('TC73 - Role-based smoke: Operations user home dashboard, hidden admin sections, and every page @smoke', async ({
+test('US_TC_90 - Role-based smoke: Operations user home dashboard, hidden admin sections, and every page @smoke', async ({
   page,
   loginPage,
   operationHomePage,
@@ -1097,7 +1097,7 @@ test('TC73 - Role-based smoke: Operations user home dashboard, hidden admin sect
 // 3. BUSINESS
 // ===========================================================================
 
-test('TC74 - Role-based smoke: Business user home dashboard, hidden sections, and every page @smoke', async ({
+test('US_TC_91 - Role-based smoke: Business user home dashboard, hidden sections, and every page @smoke', async ({
   page,
   loginPage,
   operationHomePage,

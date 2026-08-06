@@ -575,13 +575,16 @@ async function verifySearchFiltersAndRestores(page: Page, tacticsPage: TacticsPa
 }
 
 /**
- * Registers the full TC01-TC07 Tactics smoke suite for a given login persona. Called once for
- * the primary/default user (top-level, no describe wrapper - matching the original suite's
- * layout) and once each for the Operation User and Business User, inside their own describe
- * blocks, so all three personas exercise identical coverage without duplicating the test bodies.
+ * Registers the full 7-test Tactics smoke suite for a given login persona, numbered continuously
+ * from `startTc` rather than restarting at 01 each time. Called once for the primary/default user
+ * (top-level, no describe wrapper - matching the original suite's layout) and once each for the
+ * Operation User and Business User, inside their own describe blocks, so all three personas
+ * exercise identical coverage without duplicating the test bodies.
  */
-function registerTacticsSuite(persona: Persona): void {
-  test(`TC01 - Verify the Tactics page loads successfully and displays real data${titleSuffix(persona)} @smoke`, async ({
+function registerTacticsSuite(persona: Persona, startTc: number): void {
+  const tc = (offset: number) => String(startTc + offset).padStart(2, '0');
+
+  test(`TA_TC_${tc(0)} - Verify the Tactics page loads successfully and displays real data${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -599,7 +602,7 @@ function registerTacticsSuite(persona: Persona): void {
     await verifyTableLoadsWithRealData(page, tacticsPage, richReport);
   });
 
-  test(`TC02 - Verify the Tactics table columns match exactly, in order${titleSuffix(persona)} @smoke`, async ({
+  test(`TA_TC_${tc(1)} - Verify the Tactics table columns match exactly, in order${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -619,7 +622,7 @@ function registerTacticsSuite(persona: Persona): void {
     await verifyColumnsMatchExpected(page, tacticsPage, richReport);
   });
 
-  test(`TC03 - Verify every filter dropdown on the Tactics page, every option, and that the UI responds correctly${titleSuffix(persona)} @smoke`, async ({
+  test(`TA_TC_${tc(2)} - Verify every filter dropdown on the Tactics page, every option, and that the UI responds correctly${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -648,7 +651,7 @@ function registerTacticsSuite(persona: Persona): void {
     await runFilterAudit(page, tacticsPage, richReport);
   });
 
-  test(`TC04 - Verify the Add Tactic form mandatory fields, every dropdown, and dependent fields, without saving${titleSuffix(persona)} @smoke`, async ({
+  test(`TA_TC_${tc(3)} - Verify the Add Tactic form mandatory fields, every dropdown, and dependent fields, without saving${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -675,7 +678,7 @@ function registerTacticsSuite(persona: Persona): void {
     await verifyAddTacticForm(page, tacticsPage, richReport);
   });
 
-  test(`TC05 - Verify the Export button downloads a file whose data matches the Tactics table exactly${titleSuffix(persona)} @smoke`, async ({
+  test(`TA_TC_${tc(4)} - Verify the Export button downloads a file whose data matches the Tactics table exactly${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -697,7 +700,7 @@ function registerTacticsSuite(persona: Persona): void {
     await verifyExportMatchesTable(page, tacticsPage, richReport);
   });
 
-  test(`TC06 - Verify the Edit Tactic form fields and every dropdown, without saving${titleSuffix(persona)} @smoke`, async ({
+  test(`TA_TC_${tc(5)} - Verify the Edit Tactic form fields and every dropdown, without saving${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -719,7 +722,7 @@ function registerTacticsSuite(persona: Persona): void {
     await verifyEditTacticForm(page, tacticsPage, richReport);
   });
 
-  test(`TC07 - Verify the Tactics search box filters and restores the table correctly${titleSuffix(persona)} @smoke`, async ({
+  test(`TA_TC_${tc(6)} - Verify the Tactics search box filters and restores the table correctly${titleSuffix(persona)} @smoke`, async ({
     page,
     loginPage,
     tacticsPage,
@@ -740,14 +743,14 @@ function registerTacticsSuite(persona: Persona): void {
   });
 }
 
-registerTacticsSuite({ label: null, username: USERNAME, password: PASSWORD });
+registerTacticsSuite({ label: null, username: USERNAME, password: PASSWORD }, 23);
 
 // ================= Tactics – Operation User Verification =================
 const OPERATION_USERNAME = process.env.OPERATION_USERNAME ?? '';
 const OPERATION_PASSWORD = process.env.OPERATION_PASSWORD ?? '';
 
 test.describe('Operation User Verification', () => {
-  registerTacticsSuite({ label: 'Operation User', username: OPERATION_USERNAME, password: OPERATION_PASSWORD });
+  registerTacticsSuite({ label: 'Operation User', username: OPERATION_USERNAME, password: OPERATION_PASSWORD }, 30);
 });
 
 // ================= Tactics – Business User Verification =================
@@ -755,5 +758,5 @@ const BUSINESS_USERNAME = process.env.BUSINESS_USERNAME ?? '';
 const BUSINESS_PASSWORD = process.env.BUSINESS_PASSWORD ?? '';
 
 test.describe('Business User Verification', () => {
-  registerTacticsSuite({ label: 'Business User', username: BUSINESS_USERNAME, password: BUSINESS_PASSWORD });
+  registerTacticsSuite({ label: 'Business User', username: BUSINESS_USERNAME, password: BUSINESS_PASSWORD }, 37);
 });

@@ -11,7 +11,8 @@
     "test:ui": "playwright test --ui",
     "report": "playwright show-report reports/playwright-report",
     "install:browsers": "playwright install --with-deps chromium",
-    "publish:monday": "node publish-to-monday.js"
+    "publish:monday": "node publish-to-monday.js",
+    "test:subset": "playwright test --project=login.spec.ts --project=configuration.spec.ts --project=operation_home.spec.ts --project=roles-permissions.spec.ts --project=Error.spec.ts"
   },
   "keywords": [],
   "author": "",

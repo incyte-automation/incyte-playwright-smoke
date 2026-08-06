@@ -346,7 +346,7 @@ async function runDataIngestionSmokeSuite(
   });
 }
 
-test('DI-TC01 - Verify the Data Ingestion (Ingest Monitor) page: summary cards, By source cross-checks, Files grid filters/search, Configuration tab, Auto Refresh, and Run Now @smoke', async ({
+test('DI_TC_56 - Verify the Data Ingestion (Ingest Monitor) page: summary cards, By source cross-checks, Files grid filters/search, Configuration tab, Auto Refresh, and Run Now @smoke', async ({
   page,
   loginPage,
   dataIngestionPage,
@@ -371,7 +371,7 @@ test('DI-TC01 - Verify the Data Ingestion (Ingest Monitor) page: summary cards, 
 });
 
 test.describe('Operations User Verification', () => {
-  test('DI-TC02 - Verify the Data Ingestion (Ingest Monitor) page for the Operations User @smoke', async ({
+  test('DI_TC_57 - Verify the Data Ingestion (Ingest Monitor) page for the Operations User @smoke', async ({
     page,
     loginPage,
     dataIngestionPage,
@@ -396,7 +396,7 @@ test.describe('Operations User Verification', () => {
 });
 
 test.describe('Business User Verification', () => {
-  test('DI-TC03 - Verify the Business User has no access to Data Ingestion, and every scenario is reported as N/A @smoke', async ({
+  test('DI_TC_58 - Verify the Business User has no access to Data Ingestion, and every scenario is reported as N/A @smoke', async ({
     page,
     loginPage,
     richReport,

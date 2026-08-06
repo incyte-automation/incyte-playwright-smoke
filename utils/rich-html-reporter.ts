@@ -5,6 +5,7 @@ import {
   RICH_REPORT_ATTACHMENT_NAME,
   RICH_REPORT_CONTENT_TYPE,
   RichReportPayload,
+  RichReportScreenshot,
   RichReportSection,
 } from './rich-report';
 
@@ -21,6 +22,9 @@ interface ReportEntry {
   section: string;
   roleGroup: string;
   failureReason: string | null;
+  /** Titles of every `test.step()` this test ran, in order - Playwright's own record of what
+   * actions were performed, so "Actions Performed" never has to be guessed or hand-authored. */
+  steps: string[];
 }
 
 interface ReportSectionGroup {
@@ -33,19 +37,33 @@ interface ReportRoleGroup {
   entries: ReportEntry[];
 }
 
+// Matched against a test's title when it has no `describe()` wrapper to read the role from -
+// e.g. Vendor Config's role-variant tests are flat, distinguished only by their title text
+// ("Operation User: verify ..."). Order matters: business/operation are checked before the
+// admin fallback so a title mentioning one of them is never miscategorized as Admin.
+const ROLE_TITLE_KEYWORDS: Array<{ match: RegExp; title: string }> = [
+  { match: /\bbusiness user\b/i, title: 'Business User Verification' },
+  { match: /\boperations? user\b/i, title: 'Operation User Verification' },
+];
+
 /**
- * Which user role a test belongs to, from its `test.describe()` chain - e.g. a test nested under
- * `test.describe('Operation User Verification', ...)` belongs to the "Operation User
- * Verification" role group. A test with no describe chain (every existing flat test in the suite)
- * defaults to "Admin User Verification", since Admin is the only role that has run flat, un-nested
- * tests so far. If a describe title embeds a page-name prefix ahead of an en dash (e.g. "Vendor
- * Onboarding – Operation User Verification"), only the text after the last dash is used, since the
- * page name is already shown by the enclosing topic heading.
+ * Which user role a test belongs to. Prefers the `test.describe()` chain - e.g. a test nested
+ * under `test.describe('Operation User Verification', ...)` belongs to that role group. If a
+ * describe title embeds a page-name prefix ahead of an en dash, only the text after the last
+ * dash is used, since the page name is already shown by the enclosing topic heading.
+ *
+ * When there's no describe chain at all (a flat test), the role is read from the test's own
+ * title text instead, so role-variant tests that aren't wrapped in per-role describe blocks
+ * still group correctly. Falls back to "Admin User Verification", since every test in this
+ * suite that mentions no other role is exercising the Admin account.
  */
-function getRoleGroupTitle(describeChain: string): string {
-  if (!describeChain) return 'Admin User Verification';
-  const dashIndex = describeChain.lastIndexOf('–');
-  return dashIndex === -1 ? describeChain : describeChain.slice(dashIndex + 1).trim();
+function getRoleGroupTitle(describeChain: string, humanTitle: string): string {
+  if (describeChain) {
+    const dashIndex = describeChain.lastIndexOf('–');
+    return dashIndex === -1 ? describeChain : describeChain.slice(dashIndex + 1).trim();
+  }
+  const keywordMatch = ROLE_TITLE_KEYWORDS.find((rule) => rule.match.test(humanTitle));
+  return keywordMatch ? keywordMatch.title : 'Admin User Verification';
 }
 
 /**
@@ -89,6 +107,24 @@ const SECTION_RULES: Array<{ title: string; matches: (specFile: string, testTitl
 ];
 const OTHER_SECTION_TITLE = 'Other Verifications';
 
+// Groups the sidebar navigation the same way the actual application's own left nav is grouped,
+// so the report's structure reads as familiar rather than as an arbitrary list of 12 pages.
+const SECTION_CATEGORY: Record<string, string> = {
+  'Login Page Verification': 'Overview',
+  'Operations Home Verification': 'Overview',
+  'Vendor Onboarding Form Verification': 'Campaigns',
+  'Tactics Page Verification': 'Campaigns',
+  'Target List Verification': 'Campaigns',
+  'Data Ingestion Verification': 'Delivery & Data',
+  'Engagement Report Verification': 'Reporting',
+  'Error Report Verification': 'Reporting',
+  'Users Page Verification': 'Administration',
+  'Roles & Permissions Verification': 'Administration',
+  'Vendor Configuration Verification': 'Administration',
+  'Configuration Page Verification': 'Administration',
+};
+const OTHER_CATEGORY = 'Other';
+
 function getSectionTitle(specFile: string, testTitle: string): string {
   const normalizedFile = specFile.replace(/\\/g, '/').toLowerCase();
   const normalizedTitle = testTitle.toLowerCase();
@@ -96,30 +132,57 @@ function getSectionTitle(specFile: string, testTitle: string): string {
 }
 
 /** Extracts the leading "TCnn" number from a test title, for sorting within a topic group - also
- * matches a module-scoped id like "DI-TC01" (an optional letters-and-dash prefix ahead of "TC"). */
+ * matches a module-scoped id with either separator style, e.g. "DI-TC01" (letters-dash prefix) or
+ * the standardized "OH_TC_01" / "VF_TC_01" (letters-underscore prefix, underscore before the number). */
 function getTestCaseNumber(humanTitle: string): number {
-  const match = humanTitle.match(/^(?:[A-Za-z]+-)?TC[_]?(\d+)/i);
+  const match = humanTitle.match(/^(?:[A-Za-z]+[-_])?TC[-_]?(\d+)/i);
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
-// A distinct color per topic group, cycling by group index — gives each section its own
-// identity at a glance. Reds/roses are deliberately excluded so a topic's color is never
-// mistaken for the FAILED status pill.
-const TOPIC_PALETTE: Array<{ bg: string; ink: string; strong: string }> = [
-  { bg: '#eef2ff', ink: '#4338ca', strong: '#6366f1' }, // indigo
-  { bg: '#ecfeff', ink: '#0e7490', strong: '#06b6d4' }, // cyan
-  { bg: '#fff7ed', ink: '#c2410c', strong: '#f97316' }, // orange
-  { bg: '#f0fdf4', ink: '#15803d', strong: '#22c55e' }, // green
-  { bg: '#f5f3ff', ink: '#6d28d9', strong: '#8b5cf6' }, // violet
-  { bg: '#fefce8', ink: '#a16207', strong: '#eab308' }, // amber
-  { bg: '#eff6ff', ink: '#1d4ed8', strong: '#3b82f6' }, // blue
-  { bg: '#f0fdfa', ink: '#0f766e', strong: '#14b8a6' }, // teal
-  { bg: '#fdf4ff', ink: '#a21caf', strong: '#d946ef' }, // fuchsia
-  { bg: '#f7fee7', ink: '#4d7c0f', strong: '#84cc16' }, // lime
+/** The leading "XX_TC_nn" id token itself, for display as its own badge separate from the title. */
+function getTestCaseId(humanTitle: string): string | null {
+  const match = humanTitle.match(/^((?:[A-Za-z]+[-_])?TC[-_]?\d+)/i);
+  return match ? match[1] : null;
+}
+
+/** The title with its leading "XX_TC_nn - " id stripped off, since the id renders as its own badge. */
+function stripTestCaseId(humanTitle: string): string {
+  return humanTitle.replace(/^(?:[A-Za-z]+[-_])?TC[-_]?\d+\s*-\s*/i, '');
+}
+
+// A distinct color per topic group, cycling by group index — gives each page its own identity
+// at a glance. Reds/roses are deliberately excluded so a topic's color is never mistaken for
+// the FAILED status pill.
+const TOPIC_PALETTE: Array<{ ink: string; strong: string }> = [
+  { ink: '#4338ca', strong: '#6366f1' }, // indigo
+  { ink: '#0e7490', strong: '#06b6d4' }, // cyan
+  { ink: '#c2410c', strong: '#f97316' }, // orange
+  { ink: '#15803d', strong: '#22c55e' }, // green
+  { ink: '#6d28d9', strong: '#8b5cf6' }, // violet
+  { ink: '#a16207', strong: '#eab308' }, // amber
+  { ink: '#1d4ed8', strong: '#3b82f6' }, // blue
+  { ink: '#0f766e', strong: '#14b8a6' }, // teal
+  { ink: '#a21caf', strong: '#d946ef' }, // fuchsia
+  { ink: '#4d7c0f', strong: '#84cc16' }, // lime
 ];
 
-function getTopicColor(index: number): { bg: string; ink: string; strong: string } {
+function getTopicColor(index: number): { ink: string; strong: string } {
   return TOPIC_PALETTE[index % TOPIC_PALETTE.length];
+}
+
+// Fixed, semantic colors per role - kept separate from the topic palette above so a role's
+// identity stays the same everywhere it appears, rather than shifting with whichever topic it's
+// nested under. Any role name outside these three (none exist in this suite today) falls back to
+// the same teal used for Admin.
+const ROLE_COLOR: Record<string, string> = {
+  'Admin User Verification': '#0b6e5f',
+  'Operation User Verification': '#7a4fb0',
+  'Business User Verification': '#b8722a',
+};
+const DEFAULT_ROLE_COLOR = '#0b6e5f';
+
+function getRoleColor(roleTitle: string): string {
+  return ROLE_COLOR[roleTitle] ?? DEFAULT_ROLE_COLOR;
 }
 
 function groupBySection(entries: ReportEntry[]): ReportSectionGroup[] {
@@ -137,40 +200,6 @@ function groupBySection(entries: ReportEntry[]): ReportSectionGroup[] {
     title,
     entries: [...bySection.get(title)!].sort((a, b) => getTestCaseNumber(a.humanTitle) - getTestCaseNumber(b.humanTitle)),
   }));
-}
-
-// Same project order as playwright.config.ts's `projects` array, so same-TC rows across
-// browsers stay adjacent and in a predictable order instead of whatever order workers finished.
-const BROWSER_ORDER = ['chromium', 'firefox', 'webkit'];
-
-function browserRank(browser: string): number {
-  const index = BROWSER_ORDER.indexOf(browser.toLowerCase());
-  return index === -1 ? BROWSER_ORDER.length : index;
-}
-
-/**
- * Orders every entry strictly by its TCnn number (then browser) regardless of topic, splitting
- * into groups only where the topic actually changes along that sequence — so the main combined
- * report reads as TC01, TC02, TC03... straight through, while a topic whose TCs aren't contiguous
- * simply gets a second header further down instead of dragging its early TC out of order.
- */
-function buildTestCaseOrderedGroups(entries: ReportEntry[]): ReportSectionGroup[] {
-  const sorted = [...entries].sort((a, b) => {
-    const byNumber = getTestCaseNumber(a.humanTitle) - getTestCaseNumber(b.humanTitle);
-    if (byNumber !== 0) return byNumber;
-    return browserRank(a.browser) - browserRank(b.browser);
-  });
-
-  const groups: ReportSectionGroup[] = [];
-  for (const entry of sorted) {
-    const current = groups[groups.length - 1];
-    if (current && current.title === entry.section) {
-      current.entries.push(entry);
-    } else {
-      groups.push({ title: entry.section, entries: [entry] });
-    }
-  }
-  return groups;
 }
 
 function escapeHtml(value: string): string {
@@ -277,23 +306,10 @@ function buildDisplayInfo(test: TestCase): { humanTitle: string; browser: string
   return { humanTitle, browser, describeChain };
 }
 
+/** Renders a supplemental section type (anything beyond scenario/fact/highlight, which the detail
+ * panel already surfaces as Actions Performed / Expected Result / Actual Result / Other Details) -
+ * a bulleted list, a Dashboard-vs-export comparison table, or a Role x Scenario results matrix. */
 function renderSection(section: RichReportSection): string {
-  if (section.type === 'scenario') {
-    return `
-      <div class="panel scenario">
-        <div class="block-label">Test Scenario</div>
-        <p class="scenario-text">${escapeHtml(section.text)}</p>
-      </div>`;
-  }
-
-  if (section.type === 'fact') {
-    return `
-      <div class="panel fact">
-        <span class="fact-label">${escapeHtml(section.label)}:</span>
-        <span class="fact-value">${escapeHtml(section.value)}</span>
-      </div>`;
-  }
-
   if (section.type === 'list') {
     const items = section.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
     return `
@@ -362,311 +378,462 @@ function renderSection(section: RichReportSection): string {
       </div>`;
   }
 
-  const isSuccess = section.status === 'success';
-  const fieldRows = Object.entries(section.fields)
-    .map(
-      ([key, value]) => `
-        <div class="highlight-field">
-          <span class="highlight-field-key">${escapeHtml(key)}</span>
-          <span class="highlight-field-value">${escapeHtml(value)}</span>
-        </div>`,
-    )
-    .join('');
+  return '';
+}
 
+/** "Actions Performed" - the real, ordered list of `test.step()` titles Playwright recorded for
+ * this test, rather than a hand-written narrative that could drift from what the test actually
+ * does. Omitted entirely for a test that recorded no steps. */
+function renderActionsPerformed(entry: ReportEntry): string {
+  if (entry.steps.length === 0) return '';
+  const items = entry.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('');
   return `
-    <div class="panel highlight-card ${isSuccess ? 'highlight-success' : 'highlight-failure'}">
-      <div class="highlight-heading">
-        <span class="highlight-icon">${isSuccess ? '✓' : '✗'}</span>
-        ${escapeHtml(section.label)}
-      </div>
-      <div class="highlight-fields">${fieldRows}</div>
+    <div class="detail-field">
+      <div class="detail-label">Actions Performed</div>
+      <ol class="detail-steps">${items}</ol>
     </div>`;
 }
 
-function renderScreenshot(shot: { title: string; timestamp: string; base64: string }): string {
+/** "Expected Result" - the test's own `scenario()` narrative, which already states what the test
+ * set out to verify. Falls back to a generic line for the rare test with no scenario recorded. */
+function renderExpectedResult(entry: ReportEntry): string {
+  const scenario = entry.payload.sections.find((s) => s.type === 'scenario');
+  const text = scenario && scenario.type === 'scenario' ? scenario.text : 'See the actions performed above.';
+  return `
+    <div class="detail-field">
+      <div class="detail-label">Expected Result</div>
+      <p class="detail-text">${escapeHtml(text)}</p>
+    </div>`;
+}
+
+/** "Actual Result" - the plain-language failure reason for a failed/timed-out test (the same
+ * text used suite-wide, see extractFailureReason), or the test's own `highlight()` outcome for a
+ * pass. Highlighted green/success or red/failure so the verdict reads before the sentence does. */
+function renderActualResult(entry: ReportEntry): string {
+  const isBad = entry.status !== 'passed';
+  let text: string;
+  if (isBad) {
+    text = entry.failureReason ?? entry.payload.failureReasons[0] ?? 'This test did not pass, but no specific reason was recorded.';
+  } else {
+    const highlight = entry.payload.sections.find((s) => s.type === 'highlight');
+    text =
+      highlight && highlight.type === 'highlight'
+        ? Object.entries(highlight.fields)
+            .map(([key, value]) => `${key}: ${value}`)
+            .join(' · ')
+        : 'Completed successfully — matched the expected result above.';
+  }
+  return `
+    <div class="detail-field ${isBad ? 'result-fail' : 'result-pass'}">
+      <div class="detail-label">Actual Result</div>
+      <p class="detail-text">${escapeHtml(text)}</p>
+    </div>`;
+}
+
+/** "Other Details" - every `fact()` this test recorded (plus browser/duration), and any
+ * `highlight()` beyond the first one already used for Actual Result above. */
+function renderOtherDetails(entry: ReportEntry): string {
+  const facts = entry.payload.sections.filter((s) => s.type === 'fact');
+  const extraHighlights = entry.payload.sections.filter((s) => s.type === 'highlight').slice(1);
+
+  const items = [
+    ...facts.map((f) => (f.type === 'fact' ? `<li>${escapeHtml(f.label)}: ${escapeHtml(f.value)}</li>` : '')),
+    ...extraHighlights.flatMap((h) =>
+      h.type === 'highlight' ? Object.entries(h.fields).map(([key, value]) => `<li>${escapeHtml(key)}: ${escapeHtml(value)}</li>`) : [],
+    ),
+    `<li>Browser: ${escapeHtml(entry.browser)}</li>`,
+    `<li>Duration: ${formatDuration(entry.durationMs)}</li>`,
+  ];
+
+  return `
+    <div class="detail-field">
+      <div class="detail-label">Other Details</div>
+      <ul class="detail-list">${items.join('')}</ul>
+    </div>`;
+}
+
+/** Anything beyond the four structured fields above - a bulleted list, a data-comparison table,
+ * or a role matrix - rendered as extra panels underneath them. */
+function renderSupplementalSections(entry: ReportEntry): string {
+  const supplemental = entry.payload.sections.filter((s) => s.type === 'list' || s.type === 'dataComparison' || s.type === 'roleMatrix');
+  if (supplemental.length === 0) return '';
+  return `<div class="detail-supplemental">${supplemental.map(renderSection).join('\n')}</div>`;
+}
+
+/** A single screenshot, shown directly - full width, no click required - the moment its test
+ * case is opened. Matches the current report's own behavior: nothing is gated behind a second
+ * click once a reader has already opened the row to look at it. */
+function renderScreenshot(shot: RichReportScreenshot): string {
   return `
     <figure class="shot-card">
+      <img class="shot-card-img" src="data:image/png;base64,${shot.base64}" alt="${escapeHtml(shot.title)}" />
       <figcaption>
         <div class="shot-title">${escapeHtml(shot.title)}</div>
         <div class="shot-timestamp">${escapeHtml(formatTimestamp(shot.timestamp))}</div>
       </figcaption>
-      <img src="data:image/png;base64,${shot.base64}" alt="${escapeHtml(shot.title)}" />
     </figure>`;
 }
 
-const PAGE_STYLES = `
-  :root {
-    --ink: #12181f; --ink-soft: #5c6672; --ink-faint: #8b94a1; --line: #e4e8ee; --paper: #f4f6fa; --surface: #ffffff;
-    --pass-bg: #e3faec; --pass-ink: #0f7a3d; --pass-strong: #16a34a;
-    --fail-bg: #fdecec; --fail-ink: #b3261e; --fail-strong: #dc2626;
-    --accent: #0f6e66; --accent-ink: #0b5a53; --accent-soft: #e3f6f3; --accent-strong: #0d9488;
-    --navy: #0f172a;
-    --highlight-bg: #eefdf5; --highlight-border: #34d399; --highlight-ink: #047857;
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.06);
-    --shadow-md: 0 6px 16px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.05);
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; font-family: -apple-system, "Segoe UI", system-ui, Roboto, sans-serif; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
-  .top-accent-strip { height: 4px; background: linear-gradient(90deg, #6366f1, #06b6d4, #22c55e, #eab308, #f97316, #d946ef); }
-  .topbar { display: flex; align-items: center; gap: 14px; background: var(--surface); border-bottom: 1px solid var(--line); padding: 14px 28px; position: sticky; top: 0; z-index: 6; box-shadow: var(--shadow-sm); }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand-mark { width: 34px; height: 34px; flex: none; border-radius: 9px; background: linear-gradient(155deg, var(--navy), #1e293b); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; box-shadow: var(--shadow-sm); }
-  .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
-  .brand-name { font-weight: 700; font-size: 13px; color: var(--ink); }
-  .brand-sub { font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--ink-faint); text-transform: uppercase; }
-  .brand-divider { width: 1px; align-self: stretch; background: var(--line); }
-  .report-title { font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
-  .topbar .spacer { flex: 1; }
-  .summary-counts { display: flex; gap: 8px; font-size: 13px; }
-  .tabs { display: flex; gap: 4px; padding: 0 28px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 63px; z-index: 5; }
-  .tab-button { padding: 13px 20px; font-size: 13.5px; font-weight: 600; border: none; background: none; color: var(--ink-faint); cursor: pointer; border-bottom: 3px solid transparent; transition: color 0.15s ease, border-color 0.15s ease; }
-  .tab-button.active { color: var(--accent); border-bottom-color: var(--accent-strong); }
-  .tab-button:hover:not(.active) { color: var(--ink); }
-  .status-icon { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex: none; }
-  .status-icon.passed { background: var(--pass-bg); color: var(--pass-ink); }
-  .status-icon.failed, .status-icon.timedOut { background: var(--fail-bg); color: var(--fail-ink); }
-  .test-title { font-weight: 650; font-size: 15px; letter-spacing: -0.005em; }
-  .duration { color: var(--ink-faint); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .pill { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 11px; border-radius: 999px; }
-  .pill.passed { background: var(--pass-bg); color: var(--pass-ink); }
-  .pill.failed, .pill.timedOut { background: var(--fail-bg); color: var(--fail-ink); }
-  .pill.na { background: var(--line); color: var(--ink-faint); }
-  .badge { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--line); color: var(--ink-soft); text-transform: capitalize; }
-  .back-link { color: var(--ink-faint); font-size: 13px; text-decoration: none; font-weight: 500; }
-  .back-link:hover { color: var(--accent); }
-  .container { max-width: 1400px; margin: 0 auto; padding: 28px 28px 60px; }
-  .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
-  @media (max-width: 800px) { .stats-row { grid-template-columns: repeat(2, 1fr); } }
-  .stat-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow-sm); }
-  .stat-card .stat-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 8px; }
-  .stat-card .stat-value { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); line-height: 1; }
-  .stat-card.stat-total { background: linear-gradient(135deg, #eef2ff, #ffffff 70%); border-color: #c7d2fe; }
-  .stat-card.stat-total .stat-value { color: #4338ca; }
-  .stat-card.stat-passed { background: linear-gradient(135deg, #ecfdf5, #ffffff 70%); border-color: #86efac; }
-  .stat-card.stat-passed .stat-value { color: var(--pass-ink); }
-  .stat-card.stat-failed { background: linear-gradient(135deg, #fef2f2, #ffffff 70%); border-color: #fca5a5; }
-  .stat-card.stat-failed .stat-value { color: var(--fail-ink); }
-  .stat-card.stat-rate { background: linear-gradient(135deg, #ecfeff, #ffffff 70%); border-color: #67e8f9; }
-  .stat-card.stat-rate .stat-value { color: var(--accent-ink); }
-  table.index-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 36px; box-shadow: var(--shadow-sm); }
-  table.index-table th { text-align: left; padding: 12px 18px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-faint); background: var(--paper); border-bottom: 1px solid var(--line); }
-  table.index-table td { text-align: left; padding: 13px 18px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
-  table.index-table tbody tr.summary-row:hover td { background: var(--paper); }
-  table.index-table a { color: var(--accent-ink); text-decoration: none; font-weight: 600; }
-  table.index-table a:hover { text-decoration: underline; }
-  table.index-table tr.section-row td { background: var(--accent-soft); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-ink); border-bottom: 1px solid var(--line); }
-  table.index-table tr.role-row td { padding: 9px 18px 9px 34px; font-weight: 700; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; background: var(--paper); border-bottom: 1px solid var(--line); }
-  .section-group { margin-bottom: 44px; }
-  .section-group-title { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 18px; padding: 4px 0 12px 14px; border-left: 4px solid var(--accent-strong); border-bottom: 1px solid var(--line); color: var(--ink); }
-  .role-group { margin: 0 0 28px 14px; padding-left: 18px; border-left: 2px solid var(--line); }
-  .role-group:last-child { margin-bottom: 0; }
-  .role-group-title { font-size: 14.5px; font-weight: 700; letter-spacing: 0.01em; margin: 0 0 14px; text-transform: uppercase; }
-  .role-group-count { font-weight: 600; font-size: 11.5px; color: var(--ink-faint); text-transform: none; letter-spacing: normal; }
-  .test-section { border-top: 1px solid var(--line); padding-top: 28px; margin-top: 28px; }
-  .test-section:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
-  .section-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
-  .layout { display: grid; grid-template-columns: minmax(320px, 42%) 1fr; gap: 24px; align-items: start; margin-bottom: 40px; }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-  .section-body { display: none; }
-  .test-section.expanded .section-body, .test-section:target .section-body { display: grid; }
-  .toggle-arrow { cursor: pointer; background: none; border: none; padding: 2px 4px; margin: -2px 0; font-size: 11px; line-height: 1; color: var(--ink-faint); transition: transform 0.15s ease; flex: none; }
-  .toggle-arrow:hover { color: var(--ink); }
-  .test-section.expanded .toggle-arrow { transform: rotate(90deg); }
-  .section-header { cursor: pointer; }
-  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow-sm); }
-  .reason-panel { background: var(--fail-bg); border: 1px solid #f3a3a0; border-left: 4px solid var(--fail-strong); border-radius: 10px; padding: 14px 18px; margin: 0 0 16px; }
-  .reason-panel-label { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fail-ink); margin-bottom: 6px; }
-  .reason-panel ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; color: var(--fail-ink); }
-  .summary-reason { font-size: 12px; color: var(--fail-ink); margin-top: 3px; line-height: 1.4; }
-  .block-label { font-weight: 700; font-size: 12.5px; letter-spacing: 0.01em; margin-bottom: 6px; color: var(--ink); }
-  .scenario-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink); }
-  .fact-label { font-weight: 700; font-size: 13.5px; }
-  .fact-value { font-size: 13.5px; color: var(--ink-soft); margin-left: 4px; }
-  .list-block ul { margin: 4px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--ink-soft); }
-  .list-block li { margin-bottom: 2px; }
-  .highlight-card { border-radius: 12px; padding: 15px 18px; border: 1px solid var(--line); }
-  .highlight-card.highlight-success { background: var(--highlight-bg); border-color: var(--highlight-border); }
-  .highlight-card.highlight-failure { background: var(--fail-bg); border-color: #f3a3a0; }
-  .highlight-heading { font-weight: 700; font-size: 13.5px; color: var(--highlight-ink); display: flex; align-items: center; gap: 7px; margin-bottom: 10px; }
-  .highlight-card.highlight-failure .highlight-heading { color: var(--fail-ink); }
-  .highlight-icon { display: inline-flex; width: 19px; height: 19px; border-radius: 50%; background: rgba(255,255,255,0.75); align-items: center; justify-content: center; font-size: 11px; box-shadow: var(--shadow-sm); }
-  .failure-reason-panel { background: var(--fail-bg); border: 1px solid #f3a3a0; }
-  .failure-reason-heading { font-weight: 700; font-size: 13.5px; color: var(--fail-ink); display: flex; align-items: center; gap: 7px; margin-bottom: 8px; }
-  .failure-reason-text { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--fail-ink); white-space: pre-line; }
-  .highlight-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 7px 16px; }
-  .highlight-field { font-size: 13px; display: flex; gap: 6px; }
-  .highlight-field-key { color: var(--ink-soft); }
-  .highlight-field-value { font-weight: 600; }
-  .data-comparison .comparison-row { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 10px; }
-  .data-comparison .comparison-row:first-of-type { margin-top: 6px; }
-  .comparison-row-heading { padding: 9px 14px; font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; background: var(--paper); }
-  .comparison-row.comparison-pass .comparison-row-heading { color: var(--highlight-ink); }
-  .comparison-row.comparison-fail .comparison-row-heading { color: var(--fail-ink); }
-  .comparison-icon { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,0.06); align-items: center; justify-content: center; font-size: 10px; }
-  table.comparison-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.comparison-table th, table.comparison-table td { padding: 7px 12px; border-top: 1px solid var(--line); text-align: left; }
-  table.comparison-table th { background: var(--paper); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-faint); }
-  table.comparison-table tr.cell-match td { background: var(--pass-bg); color: var(--pass-ink); }
-  table.comparison-table tr.cell-mismatch td { background: var(--fail-bg); color: var(--fail-ink); }
-  .shot-card { margin: 0 0 22px; }
-  .shot-title { font-weight: 700; font-size: 13.5px; }
-  .shot-timestamp { color: var(--accent-ink); font-size: 12px; margin: 2px 0 8px; font-weight: 500; }
-  .shot-card img { width: 100%; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-md); }
-  .empty-state { padding: 60px 24px; text-align: center; color: var(--ink-faint); font-size: 14px; }
-  .tab-count { display: inline-block; margin-left: 7px; padding: 1px 8px; border-radius: 999px; background: var(--line); color: var(--ink-soft); font-size: 11px; font-weight: 700; }
-  .tab-button.active .tab-count { background: var(--accent-soft); color: var(--accent-ink); }
-`;
-
-function renderSummaryRow(entry: ReportEntry): string {
-  // A short, plain-language reason shown right in the overview table for anything that didn't
-  // pass, so a reader scanning the summary doesn't have to open every failed row just to learn why.
-  const reasonLine =
-    entry.status !== 'passed' && entry.payload.failureReasons.length > 0
-      ? `<div class="summary-reason">${escapeHtml(entry.payload.failureReasons[0])}</div>`
-      : '';
-
-  return `
-    <tr class="summary-row" data-status="${entry.status}">
-      <td><a href="#${entry.slug}">${escapeHtml(entry.humanTitle)}</a>${reasonLine}</td>
-      <td><span class="badge">${escapeHtml(entry.browser)}</span></td>
-      <td><span class="pill ${entry.status}">${entry.status.toUpperCase()}</span></td>
-      <td>${formatDuration(entry.durationMs)}</td>
-    </tr>`;
-}
-
-function renderFailureReason(reason: string): string {
-  return `
-    <div class="panel failure-reason-panel">
-      <div class="failure-reason-heading">
-        <span class="highlight-icon">✗</span> Test Failed
-      </div>
-      <p class="failure-reason-text">${escapeHtml(reason)}</p>
-    </div>`;
-}
-
 /**
- * The "why this failed" callout shown above a failed/timed-out test's own narrative - the plain-
- * language reason(s) extracted from whatever actually threw, so a reader never has to open the
- * trace just to learn a search found no matches or an element never appeared.
+ * One test case: a summary row (id badge, title, browser, duration, status) that's always
+ * visible, and a detail panel below it that opens on click - closed by default, exactly like the
+ * current report's click-to-reveal behavior. The detail panel's left side is the structured
+ * Actions Performed / Expected Result / Actual Result / Other Details breakdown; its right side
+ * is every screenshot the test recorded, shown directly - no further click required.
  */
-function renderReasonPanel(entry: ReportEntry): string {
-  if (entry.status === 'passed' || entry.payload.failureReasons.length === 0) {
-    return '';
-  }
-
-  const items = entry.payload.failureReasons
-    .map((reason) => `<li>${escapeHtml(reason)}</li>`)
-    .join('');
-
-  const label =
-    entry.status === 'timedOut'
-      ? 'Why this timed out'
-      : 'Why this failed';
+function renderTestRow(entry: ReportEntry): string {
+  const statusClass = entry.status === 'passed' ? 'pass' : 'fail';
+  const statusLabel = entry.status === 'passed' ? 'Pass' : entry.status === 'timedOut' ? 'Timed Out' : 'Fail';
+  const tcId = getTestCaseId(entry.humanTitle);
+  const displayTitle = stripTestCaseId(entry.humanTitle);
+  const shots = entry.payload.screenshots.map(renderScreenshot).join('');
 
   return `
-    <div class="reason-panel">
-      <div class="reason-panel-label">${escapeHtml(label)}</div>
-      <ul>${items}</ul>
+    <div class="tc-row" data-status="${statusClass}" tabindex="0" id="${entry.slug}">
+      ${tcId ? `<span class="tc-id">${escapeHtml(tcId)}</span>` : ''}
+      <span class="tc-title">${escapeHtml(displayTitle)}</span>
+      <span class="badge">${escapeHtml(entry.browser)}</span>
+      <span class="tc-dur">${formatDuration(entry.durationMs)}</span>
+      <span class="status-pill ${statusClass}">${statusLabel}</span>
+      <span class="chevron">▸</span>
+    </div>
+    <div class="tc-detail">
+      <div class="detail-cols">
+        <div>
+          ${renderActionsPerformed(entry)}
+          ${renderExpectedResult(entry)}
+          ${renderActualResult(entry)}
+          ${renderOtherDetails(entry)}
+          ${renderSupplementalSections(entry)}
+        </div>
+        <div class="detail-media">${shots || '<div class="detail-media-label">No screenshots recorded.</div>'}</div>
+      </div>
     </div>`;
 }
 
-function renderTestSection(entry: ReportEntry): string {
-  const icon = entry.status === 'passed' ? '✓' : '✗';
-  const statusLabel = entry.status === 'passed' ? 'PASSED' : entry.status === 'timedOut' ? 'TIMED OUT' : 'FAILED';
-
-  const failureBanner = entry.failureReason ? renderFailureReason(entry.failureReason) : '';
-  const left = failureBanner + entry.payload.sections.map(renderSection).join('\n');
-  const right = entry.payload.screenshots.map(renderScreenshot).join('\n');
+function renderRoleLane(role: ReportRoleGroup): string {
+  const color = getRoleColor(role.title);
+  const passed = role.entries.filter((e) => e.status === 'passed').length;
+  const total = role.entries.length;
+  const countClass = passed === total ? 'ok' : 'bad';
+  const rows = role.entries.map(renderTestRow).join('\n');
 
   return `
-    <section class="test-section" id="${entry.slug}" data-status="${entry.status}">
-      <div class="section-header">
-        <button type="button" class="toggle-arrow" aria-expanded="false" aria-controls="${entry.slug}-body" title="Expand/collapse details">&#9656;</button>
-        <span class="status-icon ${entry.status}">${icon}</span>
-        <span class="test-title">${escapeHtml(entry.humanTitle)}</span>
-        <span class="badge">${escapeHtml(entry.browser)}</span>
-        <span class="spacer"></span>
-        <span class="duration">${formatDuration(entry.durationMs)}</span>
-        <span class="pill ${entry.status}">${statusLabel}</span>
-        <a class="back-link" href="#top">&uarr; Top</a>
+    <div class="role-lane">
+      <div class="role-lane-head">
+        <span class="role-dot" style="background:${color}"></span>
+        <span class="role-name" style="color:${color}">${escapeHtml(role.title)}</span>
+        <span class="role-count ${countClass}">${passed}/${total} passed</span>
       </div>
-      <div class="layout section-body" id="${entry.slug}-body">
-        <div class="left-col">${renderReasonPanel(entry)}${left || '<div class="panel">No narrative recorded.</div>'}</div>
-        <div class="right-col">${right}</div>
+      ${rows}
+    </div>`;
+}
+
+/** One page/topic (e.g. "Tactics Page Verification") as its own card: a header with pass/fail
+ * chips, then one role lane per role that topic was tested under. */
+function renderPageCard(group: ReportSectionGroup, index: number): string {
+  const color = getTopicColor(index);
+  const roleGroups = groupByRole(group.entries);
+  const passed = group.entries.filter((e) => e.status === 'passed').length;
+  const total = group.entries.length;
+  const failed = total - passed;
+  const rate = total > 0 ? Math.round((passed / total) * 100) : 0;
+  const category = SECTION_CATEGORY[group.title] ?? OTHER_CATEGORY;
+  const lanes = roleGroups.map(renderRoleLane).join('\n');
+
+  return `
+    <section class="page-card" id="${slugify(group.title)}">
+      <div class="page-head" style="border-left-color:${color.strong}">
+        <div class="page-head-text">
+          <p class="page-eyebrow" style="color:${color.ink}">${escapeHtml(category)}</p>
+          <h2 class="page-title">${escapeHtml(group.title)}</h2>
+        </div>
+        <div class="page-chips">
+          <div class="chip passC"><div class="n">${passed}</div><div class="l">Passed</div></div>
+          <div class="chip failC"><div class="n">${failed}</div><div class="l">Failed</div></div>
+          <div class="chip rateC"><div class="n">${rate}%</div><div class="l">Pass rate</div></div>
+        </div>
       </div>
+      <div class="role-lanes">${lanes}</div>
     </section>`;
 }
 
-function renderSummaryTable(groups: ReportSectionGroup[]): string {
-  return groups
-    .map((group, index) => {
-      const color = getTopicColor(index);
-      const roleGroups = groupByRole(group.entries);
-      // A sub-header row per role is only worth showing once a topic actually mixes more than one
-      // role (e.g. Admin + Operation User on Vendor Onboarding Form) - every other topic today is
-      // Admin-only, and would otherwise gain a redundant "Admin User Verification" row for no
-      // reader benefit.
-      const rows =
-        roleGroups.length > 1
-          ? roleGroups
-              .map(
-                (roleGroup) => `
-                  <tr class="role-row"><td colspan="4" style="color:${color.ink};">${escapeHtml(roleGroup.title)}</td></tr>
-                  ${roleGroup.entries.map(renderSummaryRow).join('')}`,
-              )
-              .join('')
-          : group.entries.map(renderSummaryRow).join('');
+/** The left-hand navigation: one entry per page/topic, grouped into the same categories the
+ * actual application's own left nav uses (Overview / Campaigns / Delivery & Data / Reporting /
+ * Administration), each with a pass/fail badge so a reader can see what's broken before opening
+ * anything. */
+function renderSidebarNav(groups: ReportSectionGroup[]): string {
+  const byCategory = new Map<string, ReportSectionGroup[]>();
+  const order: string[] = [];
+  for (const group of groups) {
+    const category = SECTION_CATEGORY[group.title] ?? OTHER_CATEGORY;
+    if (!byCategory.has(category)) {
+      byCategory.set(category, []);
+      order.push(category);
+    }
+    byCategory.get(category)!.push(group);
+  }
 
-      return `
-        <tr class="section-row"><td colspan="4" style="background:${color.bg}; color:${color.ink};">${escapeHtml(group.title)}</td></tr>
-        ${rows}`;
-    })
-    .join('');
-}
-
-function renderGroupedSections(groups: ReportSectionGroup[]): string {
-  return groups
-    .map((group, index) => {
-      const color = getTopicColor(index);
-      const roleGroups = groupByRole(group.entries);
-      const body =
-        roleGroups.length > 1
-          ? roleGroups
-              .map(
-                (roleGroup) => `
-                  <div class="role-group">
-                    <h3 class="role-group-title" style="color:${color.ink};">${escapeHtml(roleGroup.title)} <span class="role-group-count">${roleGroup.entries.length}</span></h3>
-                    ${roleGroup.entries.map(renderTestSection).join('\n')}
-                  </div>`,
-              )
-              .join('\n')
-          : group.entries.map(renderTestSection).join('\n');
-
-      return `
-        <div class="section-group">
-          <h2 class="section-group-title" style="border-left-color:${color.strong}; color:${color.ink};">${escapeHtml(group.title)}</h2>
-          ${body}
-        </div>`;
+  return order
+    .map((category) => {
+      const links = byCategory
+        .get(category)!
+        .map((group) => {
+          const passed = group.entries.filter((e) => e.status === 'passed').length;
+          const total = group.entries.length;
+          const hasFail = passed < total;
+          return `<a class="nav-link" href="#${slugify(group.title)}">${escapeHtml(group.title)} <span class="nav-badge ${hasFail ? 'has-fail' : ''}">${passed}/${total}</span></a>`;
+        })
+        .join('');
+      return `<div class="nav-group"><div class="nav-group-label">${escapeHtml(category)}</div>${links}</div>`;
     })
     .join('\n');
 }
 
-function renderReport(entries: ReportEntry[], titleOverride?: string, groupsOverride?: ReportSectionGroup[]): string {
+const PAGE_STYLES = `
+  :root {
+    --ink: #101820; --ink-soft: #4b5a66; --ink-faint: #7c8a93;
+    --paper: #eef4f3; --surface: #ffffff; --surface-sunken: #f4f8f7;
+    --line: #dbe3e2; --line-strong: #c3cfce;
+    --accent: #0b6e5f; --accent-ink: #084f45; --accent-soft: #e2f2ef;
+    --pass-bg: #e6f4ec; --pass-ink: #146c43; --pass-strong: #1f9d5c;
+    --fail-bg: #fbeae9; --fail-ink: #9c3b34; --fail-strong: #c1483e;
+    --shadow-sm: 0 1px 2px rgba(16, 24, 32, 0.05), 0 1px 3px rgba(16, 24, 32, 0.05);
+    --shadow-md: 0 8px 20px rgba(16, 24, 32, 0.09), 0 2px 6px rgba(16, 24, 32, 0.05);
+    --shadow-lg: 0 24px 60px rgba(16, 24, 32, 0.25);
+    --font-ui: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e8edec; --ink-soft: #b7c2c2; --ink-faint: #8393a1;
+      --paper: #0c1313; --surface: #141d1d; --surface-sunken: #101818;
+      --line: #223030; --line-strong: #2c3d3c;
+      --accent: #2bb39c; --accent-ink: #7fe0cd; --accent-soft: #10302c;
+      --pass-bg: #10301f; --pass-ink: #6fd39a; --pass-strong: #33b673;
+      --fail-bg: #331413; --fail-ink: #f0968f; --fail-strong: #e2645a;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,0.35), 0 1px 3px rgba(0,0,0,0.3);
+      --shadow-md: 0 8px 22px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.3);
+      --shadow-lg: 0 24px 60px rgba(0,0,0,0.55);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  button { font-family: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .shell { display: grid; grid-template-columns: 264px 1fr; max-width: 1400px; margin: 18px auto 80px; gap: 20px; padding: 0 24px; align-items: start; }
+  .shell.standalone { grid-template-columns: 1fr; }
+  @media (max-width: 900px) { .shell:not(.standalone) { grid-template-columns: 1fr; } .sidebar { position: static !important; } }
+
+  .sidebar { position: sticky; top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-sm); overflow: hidden; }
+  .sidebar-head { padding: 18px 18px 16px; border-bottom: 1px solid var(--line); }
+  .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(155deg, var(--accent), var(--accent-ink)); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; flex: none; }
+  .brand-name { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 10.5px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; }
+  .run-meta { font-size: 11.5px; color: var(--ink-faint); margin-bottom: 12px; }
+  .run-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .run-stat { background: var(--surface-sunken); border: 1px solid var(--line); border-radius: 9px; padding: 8px 6px; text-align: center; }
+  .run-stat .n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 700; line-height: 1.1; }
+  .run-stat .l { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); font-weight: 600; margin-top: 3px; }
+  .run-stat.passN .n { color: var(--pass-strong); }
+  .run-stat.failN .n { color: var(--fail-strong); }
+  .rate-bar-row { display: flex; align-items: center; gap: 8px; }
+  .rate-bar { flex: 1; height: 6px; border-radius: 999px; background: var(--fail-bg); overflow: hidden; }
+  .rate-bar-fill { height: 100%; background: var(--pass-strong); }
+  .rate-bar-label { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; color: var(--pass-ink); flex: none; }
+
+  .nav-group { padding: 10px 10px 4px; }
+  .nav-group-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; color: var(--ink-faint); padding: 8px 10px 4px; }
+  .nav-link { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+  .nav-link:hover { background: var(--surface-sunken); color: var(--ink); }
+  .nav-badge { margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--pass-bg); color: var(--pass-ink); }
+  .nav-badge.has-fail { background: var(--fail-bg); color: var(--fail-ink); }
+
+  main { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+
+  .view-tabs { position: sticky; top: 18px; z-index: 4; display: flex; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: var(--shadow-sm); }
+  .view-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; border: none; background: none; padding: 9px 14px; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--ink-faint); cursor: pointer; }
+  .view-tab:hover { color: var(--ink); }
+  .view-tab.active { background: var(--accent-soft); color: var(--accent-ink); }
+  .view-tab .vt-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-sunken); color: inherit; }
+  .view-tab .vt-count.fail { background: var(--fail-bg); color: var(--fail-ink); }
+  .view-tab.active .vt-count.fail { background: var(--fail-strong); color: #fff; }
+
+  .page-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-sm); overflow: hidden; scroll-margin-top: 76px; }
+  .page-head { padding: 20px 24px; border-bottom: 1px solid var(--line); border-left: 4px solid var(--line); display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+  .page-head-text { flex: 1; min-width: 240px; }
+  .page-eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; margin: 0 0 4px; }
+  .page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; margin: 0; }
+  .page-chips { display: flex; gap: 8px; flex: none; }
+  .chip { text-align: center; border-radius: 10px; padding: 8px 14px; min-width: 64px; border: 1px solid var(--line); background: var(--surface-sunken); }
+  .chip .n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 16px; line-height: 1.1; }
+  .chip .l { font-size: 9.5px; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; letter-spacing: 0.04em; margin-top: 2px; }
+  .chip.passC .n { color: var(--pass-strong); }
+  .chip.failC .n { color: var(--fail-strong); }
+  .chip.rateC .n { color: var(--accent-ink); }
+
+  .role-lanes { padding: 18px 24px 22px; display: flex; flex-direction: column; gap: 16px; }
+  .role-lane { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .role-lane-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface-sunken); }
+  .role-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .role-name { font-weight: 700; font-size: 13px; letter-spacing: 0.01em; }
+  .role-count { margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; font-weight: 700; }
+  .role-count.ok { color: var(--pass-ink); }
+  .role-count.bad { color: var(--fail-ink); }
+
+  .tc-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .tc-row:last-child { border-bottom: none; }
+  .tc-row:hover { background: var(--surface-sunken); }
+  .tc-id { font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; color: var(--ink-soft); background: var(--surface-sunken); border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; flex: none; }
+  .tc-title { font-size: 13.5px; font-weight: 550; flex: 1; min-width: 0; }
+  .badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-sunken); border: 1px solid var(--line); color: var(--ink-soft); text-transform: capitalize; flex: none; }
+  .tc-dur { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--ink-faint); flex: none; }
+  .status-pill { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; flex: none; }
+  .status-pill.pass { background: var(--pass-bg); color: var(--pass-ink); }
+  .status-pill.fail { background: var(--fail-bg); color: var(--fail-ink); }
+  .chevron { color: var(--ink-faint); font-size: 11px; flex: none; transition: transform 0.15s ease; }
+  .tc-row.open .chevron { transform: rotate(90deg); }
+
+  .tc-detail { display: none; padding: 6px 16px 20px 46px; border-bottom: 1px solid var(--line); }
+  .tc-row.open + .tc-detail { display: block; }
+  .tc-detail:last-child { border-bottom: none; }
+  .detail-cols { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(320px, 1fr); gap: 24px; }
+  @media (max-width: 860px) { .detail-cols { grid-template-columns: 1fr; } }
+
+  .detail-field { margin-bottom: 12px; }
+  .detail-field:last-child { margin-bottom: 0; }
+  .detail-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); margin-bottom: 3px; }
+  .detail-text { font-size: 13.5px; line-height: 1.55; color: var(--ink-soft); margin: 0; }
+  .detail-steps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); line-height: 1.7; }
+  .detail-field.result-pass .detail-label { color: var(--pass-ink); }
+  .detail-field.result-pass .detail-text { color: var(--pass-ink); font-weight: 600; background: var(--pass-bg); border: 1px solid var(--pass-strong); border-radius: 8px; padding: 8px 11px; }
+  .detail-field.result-fail .detail-label { color: var(--fail-ink); }
+  .detail-field.result-fail .detail-text { color: var(--fail-ink); font-weight: 600; background: var(--fail-bg); border: 1px solid var(--fail-strong); border-radius: 8px; padding: 8px 11px; }
+  .detail-list { margin: 0; padding-left: 16px; font-size: 12.5px; color: var(--ink-soft); line-height: 1.7; }
+  .detail-supplemental { margin-top: 4px; }
+
+  .detail-media { display: flex; flex-direction: column; gap: 16px; }
+  .detail-media-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
+  .shot-card { margin: 0; }
+  .shot-card-img { width: 100%; display: block; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-md); background: var(--surface-sunken); }
+  .shot-card figcaption { margin-top: 6px; }
+  .shot-title { font-weight: 700; font-size: 12.5px; color: var(--ink); }
+  .shot-timestamp { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--ink-faint); margin-top: 2px; }
+
+  .panel { background: var(--surface-sunken); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+  .block-label { font-weight: 700; font-size: 12px; letter-spacing: 0.01em; margin-bottom: 6px; color: var(--ink); }
+  .list-block ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
+  .data-comparison .comparison-row { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 10px; background: var(--surface); }
+  .data-comparison .comparison-row:first-of-type { margin-top: 6px; }
+  .comparison-row-heading { padding: 9px 14px; font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; background: var(--surface-sunken); }
+  .comparison-row.comparison-pass .comparison-row-heading { color: var(--pass-ink); }
+  .comparison-row.comparison-fail .comparison-row-heading { color: var(--fail-ink); }
+  .comparison-icon { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,0.06); align-items: center; justify-content: center; font-size: 10px; }
+  table.comparison-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.comparison-table th, table.comparison-table td { padding: 7px 12px; border-top: 1px solid var(--line); text-align: left; }
+  table.comparison-table th { background: var(--surface-sunken); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-faint); }
+  table.comparison-table tr.cell-match td { background: var(--pass-bg); color: var(--pass-ink); }
+  table.comparison-table tr.cell-mismatch td { background: var(--fail-bg); color: var(--fail-ink); }
+  .pill { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; }
+  .pill.passed { background: var(--pass-bg); color: var(--pass-ink); }
+  .pill.failed { background: var(--fail-bg); color: var(--fail-ink); }
+  .pill.na { background: var(--line); color: var(--ink-faint); }
+
+  .empty-state { padding: 60px 24px; text-align: center; color: var(--ink-faint); font-size: 14px; background: var(--surface); border-radius: 16px; border: 1px solid var(--line); }
+`;
+
+// Kept as a plain string (rather than an inline <script> body written by hand each time) so the
+// same behavior is guaranteed identical between the combined index and every standalone
+// per-topic export.
+const REPORT_SCRIPT = `
+  document.querySelectorAll('.tc-row').forEach(function (row) {
+    row.addEventListener('click', function () { row.classList.toggle('open'); });
+    row.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.classList.toggle('open'); }
+    });
+  });
+
+  var viewTabs = document.querySelectorAll('.view-tab');
+  function applyView(view) {
+    document.querySelectorAll('.tc-row').forEach(function (row) {
+      var show = view === 'all' || row.getAttribute('data-status') === 'fail';
+      row.style.display = show ? '' : 'none';
+      var detail = row.nextElementSibling;
+      if (detail && detail.classList.contains('tc-detail')) detail.style.display = show ? '' : 'none';
+    });
+    document.querySelectorAll('.role-lane').forEach(function (lane) {
+      var any = Array.prototype.some.call(lane.querySelectorAll('.tc-row'), function (r) { return r.style.display !== 'none'; });
+      lane.style.display = any ? '' : 'none';
+    });
+    document.querySelectorAll('.page-card').forEach(function (card) {
+      var any = Array.prototype.some.call(card.querySelectorAll('.tc-row'), function (r) { return r.style.display !== 'none'; });
+      card.style.display = any ? '' : 'none';
+    });
+  }
+  viewTabs.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      viewTabs.forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      applyView(btn.getAttribute('data-view'));
+    });
+  });
+
+  function expandFromHash() {
+    var id = window.location.hash.slice(1);
+    if (!id) return;
+    var target = document.getElementById(id);
+    if (target && target.classList.contains('tc-row')) target.classList.add('open');
+  }
+  window.addEventListener('hashchange', expandFromHash);
+  expandFromHash();
+`;
+
+/**
+ * Renders the report as a single, self-contained HTML file: a left sidebar listing every page
+ * with a pass/fail badge (grouped the same way the app's own navigation is grouped), and one card
+ * per page containing a role lane per role tested, each row opening on click into a structured
+ * Actions Performed / Expected Result / Actual Result / Other Details panel with thumbnail
+ * screenshots. `standalone` renders without the sidebar, for the one-topic-per-file exports read
+ * by publish-to-monday.js.
+ */
+function renderReport(entries: ReportEntry[], titleOverride?: string, standalone = false): string {
   const reportTitle = titleOverride ?? REPORT_TITLE;
   const passed = entries.filter((e) => e.status === 'passed').length;
-  const failed = entries.length - passed;
-  const passRate = entries.length > 0 ? Math.round((passed / entries.length) * 100) : 0;
-  const groups = groupsOverride ?? groupBySection(entries);
-  const summaryRows = renderSummaryTable(groups);
-  const sections = renderGroupedSections(groups);
-  const statsRow = `
-    <div class="stats-row">
-      <div class="stat-card stat-total"><div class="stat-label">Total Tests</div><div class="stat-value" id="stat-total">${entries.length}</div></div>
-      <div class="stat-card stat-passed"><div class="stat-label">Passed</div><div class="stat-value" id="stat-passed">${passed}</div></div>
-      <div class="stat-card stat-failed"><div class="stat-label">Failed</div><div class="stat-value" id="stat-failed">${failed}</div></div>
-      <div class="stat-card stat-rate"><div class="stat-label">Pass Rate</div><div class="stat-value" id="stat-rate">${passRate}%</div></div>
-    </div>`;
+  const total = entries.length;
+  const failed = total - passed;
+  const rate = total > 0 ? Math.round((passed / total) * 100) : 0;
+  const groups = groupBySection(entries);
+  const pages = groups.map(renderPageCard).join('\n');
+
+  const sidebarHtml = standalone
+    ? ''
+    : `
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand-row">
+          <span class="brand-mark">I</span>
+          <div>
+            <div class="brand-name">Incyte</div>
+            <div class="brand-sub">Media Operations</div>
+          </div>
+        </div>
+        <div class="run-meta">${escapeHtml(reportTitle)}</div>
+        <div class="run-stats">
+          <div class="run-stat"><div class="n">${total}</div><div class="l">Total</div></div>
+          <div class="run-stat passN"><div class="n">${passed}</div><div class="l">Passed</div></div>
+          <div class="run-stat failN"><div class="n">${failed}</div><div class="l">Failed</div></div>
+        </div>
+        <div class="rate-bar-row">
+          <div class="rate-bar"><div class="rate-bar-fill" style="width:${rate}%"></div></div>
+          <span class="rate-bar-label">${rate}%</span>
+        </div>
+      </div>
+      ${renderSidebarNav(groups)}
+    </aside>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -675,188 +842,27 @@ function renderReport(entries: ReportEntry[], titleOverride?: string, groupsOver
 <title>${escapeHtml(reportTitle)}</title>
 <style>${PAGE_STYLES}</style>
 </head>
-<body id="top">
-  <div class="top-accent-strip"></div>
-  <div class="topbar">
-    <div class="brand">
-      <span class="brand-mark">I</span>
-      <span class="brand-text">
-        <span class="brand-name">Incyte</span>
-        <span class="brand-sub">Media Operations</span>
-      </span>
-    </div>
-    <span class="brand-divider"></span>
-    <span class="report-title">${escapeHtml(reportTitle)}</span>
-    <span class="spacer"></span>
-    <span class="summary-counts" id="header-summary-counts">${passed}/${entries.length} passed</span>
+<body>
+  <div class="shell${standalone ? ' standalone' : ''}">
+    ${sidebarHtml}
+    <main>
+      <div class="view-tabs" role="tablist">
+        <button type="button" class="view-tab active" data-view="all" role="tab" aria-selected="true">All Tests <span class="vt-count">${total}</span></button>
+        <button type="button" class="view-tab" data-view="failed" role="tab" aria-selected="false">Failed Only <span class="vt-count fail">${failed}</span></button>
+      </div>
+      ${pages || '<div class="empty-state">No tests used the richReport fixture in this run.</div>'}
+    </main>
   </div>
-  <div class="tabs" role="tablist">
-    <button type="button" class="tab-button active" data-tab="total" role="tab" aria-selected="true">Total Test Cases <span class="tab-count">${entries.length}</span></button>
-    <button type="button" class="tab-button" data-tab="failed" role="tab" aria-selected="false">Failed <span class="tab-count">${failed}</span></button>
-  </div>
-  <div class="container">
-    ${statsRow}
-    <table class="index-table">
-      <thead><tr><th>Test Case</th><th>Browser</th><th>Status</th><th>Duration</th></tr></thead>
-      <tbody>${summaryRows || '<tr><td colspan="4">No tests recorded a rich report.</td></tr>'}</tbody>
-    </table>
-    ${sections || '<div class="empty-state">No tests used the richReport fixture in this run.</div>'}
-    <div class="empty-state tab-empty-state" style="display:none;">No tests match this view.</div>
-  </div>
-  <script>
-  (function () {
-    var tabButtons = document.querySelectorAll('.tab-button');
-    var summaryRows = document.querySelectorAll('tr.summary-row');
-    var testSections = document.querySelectorAll('section.test-section');
-    var groupDivs = document.querySelectorAll('.section-group');
-    var tabEmptyState = document.querySelector('.tab-empty-state');
-
-    function hasTag(el, tab) {
-      // "Total Test Cases" is everything, unfiltered. "Failed" filters by outcome —
-      // any status other than "passed" (failed or timedOut).
-      if (tab === 'total') return true;
-      return el.getAttribute('data-status') !== 'passed';
-    }
-
-    function applyTab(tab) {
-      var anyVisible = false;
-      var total = 0;
-      var passed = 0;
-
-      summaryRows.forEach(function (row) {
-        var visible = hasTag(row, tab);
-        row.style.display = visible ? '' : 'none';
-        if (visible) {
-          anyVisible = true;
-          total++;
-          if (row.getAttribute('data-status') === 'passed') passed++;
-        }
-      });
-
-      var failed = total - passed;
-      var rate = total > 0 ? Math.round((passed / total) * 100) : 0;
-      var statTotal = document.getElementById('stat-total');
-      var statPassed = document.getElementById('stat-passed');
-      var statFailed = document.getElementById('stat-failed');
-      var statRate = document.getElementById('stat-rate');
-      var headerCounts = document.getElementById('header-summary-counts');
-      if (statTotal) statTotal.textContent = total;
-      if (statPassed) statPassed.textContent = passed;
-      if (statFailed) statFailed.textContent = failed;
-      if (statRate) statRate.textContent = rate + '%';
-      if (headerCounts) headerCounts.textContent = passed + '/' + total + ' passed';
-
-      testSections.forEach(function (section) {
-        section.style.display = hasTag(section, tab) ? '' : 'none';
-      });
-
-      // Hide an index-table topic header (and any role sub-header nested under it) if every row
-      // underneath it is hidden for this tab.
-      document.querySelectorAll('table.index-table tbody').forEach(function (tbody) {
-        var currentHeader = null;
-        var groupHasVisibleRow = false;
-        var currentRoleHeader = null;
-        var roleHasVisibleRow = false;
-
-        function flushRole() {
-          if (currentRoleHeader) currentRoleHeader.style.display = roleHasVisibleRow ? '' : 'none';
-          currentRoleHeader = null;
-          roleHasVisibleRow = false;
-        }
-
-        Array.prototype.forEach.call(tbody.children, function (row) {
-          if (row.classList.contains('section-row')) {
-            flushRole();
-            if (currentHeader) currentHeader.style.display = groupHasVisibleRow ? '' : 'none';
-            currentHeader = row;
-            groupHasVisibleRow = false;
-          } else if (row.classList.contains('role-row')) {
-            flushRole();
-            currentRoleHeader = row;
-          } else if (row.style.display !== 'none') {
-            groupHasVisibleRow = true;
-            roleHasVisibleRow = true;
-          }
-        });
-        flushRole();
-        if (currentHeader) currentHeader.style.display = groupHasVisibleRow ? '' : 'none';
-      });
-
-      // Hide a detailed-view topic group (or role sub-group) if every test section inside it is
-      // hidden for this tab.
-      document.querySelectorAll('.role-group').forEach(function (roleGroup) {
-        var sections = roleGroup.querySelectorAll('section.test-section');
-        var hasVisible = Array.prototype.some.call(sections, function (s) {
-          return s.style.display !== 'none';
-        });
-        roleGroup.style.display = hasVisible ? '' : 'none';
-      });
-
-      groupDivs.forEach(function (group) {
-        var sections = group.querySelectorAll('section.test-section');
-        var groupHasVisible = Array.prototype.some.call(sections, function (s) {
-          return s.style.display !== 'none';
-        });
-        group.style.display = groupHasVisible ? '' : 'none';
-      });
-
-      if (tabEmptyState) tabEmptyState.style.display = anyVisible ? 'none' : '';
-    }
-
-    tabButtons.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        tabButtons.forEach(function (b) {
-          b.classList.remove('active');
-          b.setAttribute('aria-selected', 'false');
-        });
-        btn.classList.add('active');
-        btn.setAttribute('aria-selected', 'true');
-        applyTab(btn.getAttribute('data-tab'));
-      });
-    });
-
-    applyTab('total');
-
-    // Expand/collapse: each test section starts collapsed, showing only its header row.
-    // Clicking the header (or its arrow) reveals the scenario/facts/screenshots below it.
-    // The back-link ("Top") is excluded so it still just scrolls instead of toggling.
-    document.querySelectorAll('section.test-section').forEach(function (section) {
-      var header = section.querySelector('.section-header');
-      if (!header) return;
-      var arrow = section.querySelector('.toggle-arrow');
-
-      header.addEventListener('click', function (event) {
-        if (event.target.closest('a.back-link')) return;
-        var isExpanded = section.classList.toggle('expanded');
-        if (arrow) arrow.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-      });
-    });
-
-    // Jumping in from the summary table (or any #slug link) should land on an expanded section.
-    function expandFromHash() {
-      var id = window.location.hash.slice(1);
-      if (!id) return;
-      var target = document.getElementById(id);
-      if (!target || !target.classList.contains('test-section')) return;
-      target.classList.add('expanded');
-      var arrow = target.querySelector('.toggle-arrow');
-      if (arrow) arrow.setAttribute('aria-expanded', 'true');
-    }
-    window.addEventListener('hashchange', expandFromHash);
-    expandFromHash();
-  })();
-  </script>
+  <script>${REPORT_SCRIPT}</script>
 </body>
 </html>`;
 }
 
 /**
  * Renders a narrative + screenshot report as a single, self-contained HTML
- * file: a summary table at the top linking down to one section per test
- * (scenario, facts, lists, and success/failure highlight cards on the left;
- * captioned, timestamped screenshots on the right). Reads the `rich-report`
- * JSON attachment a test builds via utils/rich-report.ts — tests that never
- * touch that API simply don't get a section here.
+ * file. Reads the `rich-report` JSON attachment a test builds via
+ * utils/rich-report.ts — tests that never touch that API simply don't get a
+ * row here.
  */
 export default class RichHtmlReporter implements Reporter {
   private readonly entries: ReportEntry[] = [];
@@ -876,11 +882,12 @@ export default class RichHtmlReporter implements Reporter {
 
     const payload: RichReportPayload = attachment?.body
       ? JSON.parse(attachment.body.toString('utf-8'))
-      : { sections: [], screenshots: [] };
+      : { sections: [], screenshots: [], failureReasons: [] };
     const { humanTitle, browser, describeChain } = buildDisplayInfo(test);
     const slug = `${slugify(`${browser}_${humanTitle}`)}_${result.retry}`;
     const section = getSectionTitle(test.location.file, humanTitle);
-    const roleGroup = getRoleGroupTitle(describeChain);
+    const roleGroup = getRoleGroupTitle(describeChain, humanTitle);
+    const steps = result.steps.filter((step) => step.category === 'test.step').map((step) => step.title);
 
     this.entries.push({
       slug,
@@ -892,19 +899,14 @@ export default class RichHtmlReporter implements Reporter {
       section,
       roleGroup,
       failureReason,
+      steps,
     });
   }
 
   onEnd(result: FullResult): void {
     void result;
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-    // The combined index reads straight through in TC01, TC02, TC03... order rather than
-    // topic-then-number, since it's the one place someone reviewing the whole run wants to
-    // follow the test-case sequence rather than the feature breakdown.
-    fs.writeFileSync(
-      path.join(OUTPUT_DIR, 'index.html'),
-      renderReport(this.entries, undefined, buildTestCaseOrderedGroups(this.entries)),
-    );
+    fs.writeFileSync(path.join(OUTPUT_DIR, 'index.html'), renderReport(this.entries));
 
     // One standalone export per topic group, alongside a JSON manifest describing each one —
     // read by publish-to-monday.js to create/update one Monday.com subitem per topic.
@@ -915,7 +917,7 @@ export default class RichHtmlReporter implements Reporter {
     const manifest = groups.map((group) => {
       const slug = slugify(group.title);
       const fileName = `${slug}.html`;
-      fs.writeFileSync(path.join(byTopicDir, fileName), renderReport(group.entries, `${REPORT_TITLE} — ${group.title}`));
+      fs.writeFileSync(path.join(byTopicDir, fileName), renderReport(group.entries, `${REPORT_TITLE} — ${group.title}`, true));
 
       const passed = group.entries.filter((e) => e.status === 'passed').length;
       const failed = group.entries.length - passed;

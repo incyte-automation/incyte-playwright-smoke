@@ -56,7 +56,7 @@ function assertDropdownHasSelectableValue(label: DropdownFilterLabel, allOptionL
   ).toBeGreaterThan(0);
 }
 
-test('TC01 - Verify the Engagement Report page loads successfully @smoke', async ({
+test('ENG_TC_59 - Verify the Engagement Report page loads successfully @smoke', async ({
   page,
   loginPage,
   engagementReportPage,
@@ -99,7 +99,7 @@ test('TC01 - Verify the Engagement Report page loads successfully @smoke', async
   });
 });
 
-test('TC02 - Verify the Engagement Report table columns @smoke', async ({
+test('ENG_TC_60 - Verify the Engagement Report table columns @smoke', async ({
   page,
   loginPage,
   engagementReportPage,
@@ -174,7 +174,7 @@ test('TC02 - Verify the Engagement Report table columns @smoke', async ({
   }
 });
 
-test('TC03 - Verify all dropdown filter values on the Engagement Report page @smoke', async ({
+test('ENG_TC_61 - Verify all dropdown filter values on the Engagement Report page @smoke', async ({
   page,
   loginPage,
   engagementReportPage,
@@ -220,7 +220,7 @@ test('TC03 - Verify all dropdown filter values on the Engagement Report page @sm
   }
 });
 
-test('TC04 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engagement Report page @smoke', async ({
+test('ENG_TC_62 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engagement Report page @smoke', async ({
   page,
   loginPage,
   engagementReportPage,
@@ -287,7 +287,7 @@ const OPERATION_USERNAME = process.env.OPERATION_USERNAME ?? '';
 const OPERATION_PASSWORD = process.env.OPERATION_PASSWORD ?? '';
 
 test.describe('Operation User Verification', () => {
-  test('TC01 - Verify the Engagement Report page loads successfully for the Operation User @smoke', async ({
+  test('ENG_TC_63 - Verify the Engagement Report page loads successfully for the Operation User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -330,7 +330,7 @@ test.describe('Operation User Verification', () => {
     });
   });
 
-  test('TC02 - Verify the Engagement Report table columns for the Operation User @smoke', async ({
+  test('ENG_TC_64 - Verify the Engagement Report table columns for the Operation User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -406,7 +406,7 @@ test.describe('Operation User Verification', () => {
     }
   });
 
-  test('TC03 - Verify all dropdown filter values on the Engagement Report page for the Operation User @smoke', async ({
+  test('ENG_TC_65 - Verify all dropdown filter values on the Engagement Report page for the Operation User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -451,7 +451,7 @@ test.describe('Operation User Verification', () => {
     }
   });
 
-  test('TC04 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engagement Report page for the Operation User @smoke', async ({
+  test('ENG_TC_66 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engagement Report page for the Operation User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -523,7 +523,7 @@ const BUSINESS_USERNAME = process.env.BUSINESS_USERNAME ?? '';
 const BUSINESS_PASSWORD = process.env.BUSINESS_PASSWORD ?? '';
 
 test.describe('Business User Verification', () => {
-  test('TC01 - Verify the Engagement Report page loads successfully for the Business User @smoke', async ({
+  test('ENG_TC_67 - Verify the Engagement Report page loads successfully for the Business User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -566,7 +566,7 @@ test.describe('Business User Verification', () => {
     });
   });
 
-  test('TC02 - Verify the Engagement Report table columns for the Business User @smoke', async ({
+  test('ENG_TC_68 - Verify the Engagement Report table columns for the Business User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -642,7 +642,7 @@ test.describe('Business User Verification', () => {
     }
   });
 
-  test('TC03 - Verify all dropdown filter values on the Engagement Report page for the Business User @smoke', async ({
+  test('ENG_TC_69 - Verify all dropdown filter values on the Engagement Report page for the Business User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,
@@ -687,7 +687,7 @@ test.describe('Business User Verification', () => {
     }
   });
 
-  test('TC04 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engagement Report page for the Business User @smoke', async ({
+  test('ENG_TC_70 - Verify Dark Mode toggle and Sidebar Collapse/Expand on the Engagement Report page for the Business User @smoke', async ({
     page,
     loginPage,
     engagementReportPage,

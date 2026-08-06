@@ -13,7 +13,7 @@ function maskPassword(): string {
   return '********';
 }
 
-test('TC01 - Verify that the user can log in to the Incyte Dashboard successfully @smoke', async ({ page, loginPage, richReport }) => {
+test('LG_TC_01 - Verify that the user can log in to the Incyte Dashboard successfully @smoke', async ({ page, loginPage, richReport }) => {
   richReport.scenario('Verify that a user can log in to the Incyte Dashboard with valid credentials.');
   richReport.fact('Application URL', BASE_URL);
   richReport.fact('Username', maskUsername(USERNAME));

@@ -135,7 +135,7 @@ function createRoleMatrix() {
 }
 
 test.describe('Target Lists', () => {
-  test('TL-TC-01 - Verify Search by Vendor', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_44 - Verify Search by Vendor', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(300_000);
     richReport.scenario(
       'Verify the Target List search box: every vendor currently displayed in the grid (read dynamically, no hardcoded names) is searched individually, every matching combination (previewed and in "All combinations") belongs to that vendor, and the search is cleared before moving to the next vendor.',
@@ -167,7 +167,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC01 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-02 - Verify Search by Brand', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_45 - Verify Search by Brand', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(180_000);
     richReport.scenario(
       'Verify the Target List search box: every brand currently displayed in the grid is searched individually, and every matching combination (previewed and in "All combinations") belongs only to that brand.',
@@ -199,7 +199,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC02 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-03 - Verify Search by Indication', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_46 - Verify Search by Indication', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(180_000);
     richReport.scenario(
       'Verify the Target List search box: every indication currently displayed in the grid is searched individually, and every matching combination (previewed and in "All combinations") belongs only to that indication.',
@@ -233,7 +233,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC03 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-04 - Verify All Filter Dropdowns', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_47 - Verify All Filter Dropdowns', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(300_000);
     richReport.scenario(
       'Verify each Target List filter dropdown (Vendor, Brand, Indication, Delivery, Email) independently: every non-empty option is read dynamically, selecting each option displays only matching data, and the filter resets cleanly before the next one.',
@@ -281,7 +281,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC04 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-05 - Verify TL Sent Date Filter', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_48 - Verify TL Sent Date Filter', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(300_000);
     richReport.scenario(
       'Verify the TL Sent date filter: every TL Sent date currently present in the grid is read dynamically (no hardcoded dates), each is selected and applied individually, only records whose TL Sent date matches exactly are returned, a screenshot is captured, and the filter is cleared before moving to the next date.',
@@ -331,7 +331,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC05 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-06 - Verify PLD Received Date Filter', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_49 - Verify PLD Received Date Filter', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(300_000);
     richReport.scenario(
       'Verify the PLD Received date filter: every PLD Received date currently present in the grid is read dynamically (no hardcoded dates, NULL values excluded), each is selected and applied individually, only records whose PLD Received date matches exactly are returned, a screenshot is captured, and the filter is cleared before moving to the next date - reported as Not Applicable if no real PLD Received date is currently available.',
@@ -381,7 +381,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC06 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-07 - Verify Target List Details Page', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_50 - Verify Target List Details Page', async ({ page, loginPage, targetListsPage, richReport }) => {
     richReport.scenario(
       'Verify the Target List details panel: selecting any available Target List record opens its details, the Target List and Vendor & Brand information is displayed, the Delivery dropdown can be opened and the Comments field edited, and the panel closes without saving any changes, for every role.',
     );
@@ -418,7 +418,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC07 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-08 - Verify List Match Dialog', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_51 - Verify List Match Dialog', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(120_000);
     richReport.scenario(
       'Verify the List Match upload control on a Target List record: clicking it opens the file selection dialog (verified via the browser\'s file chooser event) without uploading any file, for every role that has permission for it.',
@@ -448,7 +448,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC08 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-09 - Verify Send Message (Outlook)', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_52 - Verify Send Message (Outlook)', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(300_000);
     richReport.scenario(
       'Verify the per-record Send Message control on a Target List record: clicking it opens the "Send via Outlook" compose dialog pre-filled with that vendor\'s details (vendor, recipient, subject all populated), without sending any email, for every role that has permission for it.',
@@ -485,7 +485,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC09 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-10 - Verify Send Target List (Single Vendor)', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_53 - Verify Send Target List (Single Vendor)', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(600_000);
     richReport.scenario(
       'Verify the "Send target list" dialog: every vendor is selected dynamically, its "Brand / Indication" dropdown updates to that vendor\'s own contracted feeds, every Brand/Indication option enables Send, nothing is submitted, and Cancel closes the dialog.',
@@ -557,7 +557,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC10 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-11 - Verify Send Multiple Vendor Target Lists', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_54 - Verify Send Multiple Vendor Target Lists', async ({ page, loginPage, targetListsPage, richReport }) => {
     test.setTimeout(180_000);
     richReport.scenario(
       'Verify the "Send Multiple Vendor Target Lists" dialog: searching by vendor, brand, and indication each narrows the checkbox table to matching rows, all displayed checkboxes can be selected, nothing is sent, and Cancel closes the dialog successfully.',
@@ -625,7 +625,7 @@ test.describe('Target Lists', () => {
     expect(matrix.failures, `Target List TC11 failures:\n${matrix.failures.join('\n\n')}`).toEqual([]);
   });
 
-  test('TL-TC-12 - Verify Email Pending and Refresh', async ({ page, loginPage, targetListsPage, richReport }) => {
+  test('TL_TC_55 - Verify Email Pending and Refresh', async ({ page, loginPage, targetListsPage, richReport }) => {
     richReport.scenario(
       'Verify the "Email pending" button opens its "Send via Outlook" dialog without error (when permitted for the role), and the "Refresh" button completes with its success notification.',
     );

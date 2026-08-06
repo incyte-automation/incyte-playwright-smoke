@@ -987,7 +987,7 @@ async function verifyVendorConfigModule(page: Page, richReport: RichReport, vend
   await verifyPageReloadRestoresState(page, richReport, vendorConfigPage);
 }
 
-test('TC09 - Verify every Vendor Config column filter opens its popover, and the Add/Edit Vendor form fields work correctly, without saving @smoke', async ({
+test('VC_TC_94 - Verify every Vendor Config column filter opens its popover, and the Add/Edit Vendor form fields work correctly, without saving @smoke', async ({
   page,
   loginPage,
   vendorConfigPage,
@@ -1161,7 +1161,7 @@ test('TC09 - Verify every Vendor Config column filter opens its popover, and the
   });
 });
 
-test('TC64 - Admin User: verify Vendor Config menu access and full module validation @smoke', async ({
+test('VC_TC_95 - Admin User: verify Vendor Config menu access and full module validation @smoke', async ({
   page,
   loginPage,
   vendorConfigPage,
@@ -1202,7 +1202,7 @@ test('TC64 - Admin User: verify Vendor Config menu access and full module valida
   );
 });
 
-test('TC65 - Operation User: verify Vendor Config menu access and full module validation @smoke', async ({
+test('VC_TC_96 - Operation User: verify Vendor Config menu access and full module validation @smoke', async ({
   page,
   loginPage,
   vendorConfigPage,
@@ -1241,7 +1241,7 @@ test('TC65 - Operation User: verify Vendor Config menu access and full module va
   );
 });
 
-test('TC66 - Business User: verify the Vendor Config menu is not displayed @smoke', async ({ page, loginPage, richReport }) => {
+test('VC_TC_97 - Business User: verify the Vendor Config menu is not displayed @smoke', async ({ page, loginPage, richReport }) => {
   richReport.scenario(
     'Verify that a Business user can log in and that the Vendor Config menu is not displayed in the left ' +
       'navigation panel, since this role has no access to that module.',
